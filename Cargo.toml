@@ -1,9 +1,11 @@
 [package]
-name = "counter"
-version = "1.0.0"
+name = "grove"
+version = "0.1.0"
 edition = "2024"
+license = "MIT"
 publish = false
 rust-version = "1.101"
+description = "Light workspace in the browser for the files on a machine"
 
 [dependencies]
 axum = { version = "0.8.9", features = ["ws"] }
