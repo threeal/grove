@@ -1,0 +1,21 @@
+.list {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0 0 1em;
+  padding: 0;
+  list-style: none;
+}
+.item {
+  overflow-wrap: anywhere;
+}
+.item:not(:last-child)::after {
+  opacity: 0.5;
+  margin: 0 0.5em;
+  content: "/";
+}
+.item a {
+  color: inherit;
+}
+.item [aria-current] {
+  font-weight: 600;
+}

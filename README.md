@@ -2,7 +2,7 @@
 
 A light workspace in the browser for the files on a machine, starting as a file explorer. It's a single executable, built with [Rust](https://www.rust-lang.org/) and a [React](https://react.dev/) web frontend that stays in sync with the server over a WebSocket.
 
-It's at an early stage: the page is still a placeholder click counter.
+It's at an early stage: it only browses folders and opens the files in them, without changing anything.
 
 ## Developing
 

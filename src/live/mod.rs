@@ -3,20 +3,18 @@
 //! page subscribed to them.
 //!
 //! This module is written as if it were a separate library. The app
-//! implements [`Service`] with its calls and synced objects, keeps their
-//! values in [`Synced`], and serves it with [`upgrade`] through a [`Server`]
-//! that holds it along with the app's version. The protocol logic for one
+//! implements [`Service`] with its calls and synced objects, each synced
+//! through its [`Updates`], and serves it with [`upgrade`] through a
+//! [`Server`] that holds it along with the app's version. The protocol logic for one
 //! client lives in a session that doesn't depend on the WebSocket, so it's
 //! tested without one.
 
 mod protocol;
 mod service;
 mod session;
-mod synced;
 #[cfg(test)]
 pub mod testing;
 mod websocket;
 
-pub use service::{Error, Service};
-pub use synced::{Synced, Updates};
+pub use service::{Error, Service, Updates};
 pub use websocket::{Server, upgrade};

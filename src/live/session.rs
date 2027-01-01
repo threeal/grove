@@ -9,8 +9,7 @@ use serde_json::Value;
 use tokio_stream::StreamMap;
 
 use super::protocol::{ClientMessage, ServerMessage};
-use super::service::{Error, Service};
-use super::synced::Updates;
+use super::service::{Error, Service, Updates};
 
 /// The future of a call's result, boxed so a session can serve any
 /// [`Service`] through one [`DynService`].

@@ -1,0 +1,45 @@
+.table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.table th,
+.table td {
+  border-bottom: 1px solid rgba(128, 128, 128, 0.25);
+  padding: 0.4em 0.75em;
+  text-align: left;
+}
+.table th:not(:first-child),
+.table td:not(:first-child) {
+  width: 1%;
+  white-space: nowrap;
+}
+.table th:nth-child(2),
+.table td:nth-child(2) {
+  text-align: right;
+}
+.table tbody tr:hover {
+  background-color: rgba(128, 128, 128, 0.12);
+}
+.name {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+a.name:hover {
+  text-decoration: underline;
+}
+span.name {
+  opacity: 0.5;
+}
+.icon {
+  display: inline-block;
+  margin-right: 0.5em;
+}
+
+@media (max-width: 600px) {
+  .table th:nth-child(3),
+  .table td:nth-child(3) {
+    display: none;
+  }
+}
