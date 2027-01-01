@@ -4,6 +4,32 @@ A light workspace in the browser for the files on a machine, starting as a file 
 
 It's at an early stage: it only browses folders and opens the files in them, without changing anything.
 
+## Usage
+
+Run Grove with the folder to serve, or without one to serve the current directory, then open <http://127.0.0.1:3000>:
+
+```sh
+grove ~/Pictures
+```
+
+It only accepts connections from the same machine by default, on port 3000. To open it from other machines, listen on every address with `--host`, and optionally pick another port with `--port`:
+
+```sh
+grove --host 0.0.0.0 --port 8080 ~/Pictures
+```
+
+There's no login, so anyone who can connect can read every file in the served folder, including hidden ones. Symlinks that lead outside the folder aren't followed.
+
+Open it from other machines by IP address, such as `http://192.168.1.2:8080`. Requests to a host name other than `localhost` are refused, so that other websites can't read the files by pointing their own domain at the server. To open it by name, allow each name with `--allow-host`:
+
+```sh
+grove --host 0.0.0.0 --allow-host my-machine.local ~/Pictures
+```
+
+The same goes for the name of a reverse proxy in front of it, which also has to forward WebSocket upgrades and the original `Host` header.
+
+Run `grove --help` to see every option.
+
 ## Developing
 
 Install [rustup](https://rustup.rs/), [pnpm](https://pnpm.io/), [Lefthook](https://lefthook.dev/), [dprint](https://dprint.dev/), and [cargo-tarpaulin](https://github.com/xd009642/tarpaulin), then install the toolchain pinned in `rust-toolchain.toml`, the web dependencies, and the pre-commit hook:
@@ -20,10 +46,10 @@ Build and run the app, then open <http://127.0.0.1:3000>:
 cargo run
 ```
 
-It serves the files in the current directory. To serve another folder, pass its path:
+Arguments go after `--`:
 
 ```sh
-cargo run -- ~/Pictures
+cargo run -- --port 8080 ~/Pictures
 ```
 
 The build embeds the web frontend in the binary, so there's no separate dev server: after changing the code on either side, run `cargo run` again. The build script rebuilds the frontend only when a path listed in `WEB_INPUTS` in `build.rs` changes, so when the frontend build starts reading a new file, such as another config file, add it there, or the app keeps serving the old frontend.
@@ -45,40 +71,6 @@ pnpm vitest run
 Every file the tests import needs 100% coverage.
 
 When the pre-commit hook fixes files, it stops the commit so you can review the fixes. Re-stage the changed files and commit again.
-
-## Deploying
-
-The binary contains the whole app, so deploying it means copying it to the server and running it. It serves the files in the folder given as its argument, defaulting to the current directory, and listens on the address given by the `HOST` and `PORT` environment variables, defaulting to `127.0.0.1` and `3000`, so set `HOST=0.0.0.0` to accept connections from other machines:
-
-```sh
-HOST=0.0.0.0 PORT=8080 ./grove
-```
-
-There's no login, so anyone who can connect can read every file in the served folder, including hidden ones. Symlinks that lead outside the folder aren't followed.
-
-From another machine, open it by IP address, such as `http://192.168.1.2:8080`. Requests to a host name other than `localhost` are refused, so that other websites can't read the files by pointing their own domain at the server. To open it by name, list the names it's known by, separated by commas, in the `ALLOWED_HOSTS` environment variable:
-
-```sh
-HOST=0.0.0.0 PORT=8080 ALLOWED_HOSTS=files.example.com,my-server.local ./grove
-```
-
-It exits as soon as it receives SIGTERM or SIGINT, without waiting for open connections, and the pages reconnect once it's back.
-
-The WebSocket refuses connections from pages whose `Origin` doesn't match the request's `Host`, so that other websites can't connect on a user's behalf. Behind a reverse proxy, forward the original `Host` header along with the WebSocket upgrade, or every page fails to connect, and add the name the proxy is reached by to `ALLOWED_HOSTS`. With [nginx](https://nginx.org/):
-
-```nginx
-location / {
-    proxy_pass http://127.0.0.1:3000;
-    proxy_http_version 1.1;
-    proxy_set_header Host $http_host;
-    proxy_set_header Upgrade $http_upgrade;
-    proxy_set_header Connection "upgrade";
-}
-```
-
-The server pings each page every 20 seconds, so a proxy's idle timeout doesn't cut the connection as long as it's longer than that.
-
-Open pages reload themselves when they connect to a server running a different version, so users don't keep using an outdated frontend. This only happens when the version in `Cargo.toml` changes, so a deploy without a new version leaves open pages as they are.
 
 ## Releasing
 
