@@ -1,4 +1,4 @@
-//! Runs the click counter app, serving its embedded web frontend.
+//! Runs the app's server, serving its embedded web frontend.
 //!
 //! The server listens on the address given by the `HOST` and `PORT`
 //! environment variables, defaulting to `127.0.0.1` and `3000`, and stops as
@@ -29,7 +29,7 @@ async fn main() -> io::Result<()> {
     // Stops without waiting for connections to close, since open WebSockets
     // never close on their own and their clients reconnect anyway.
     tokio::select! {
-        result = axum::serve(listener, counter::router()).into_future() => result,
+        result = axum::serve(listener, grove::router()).into_future() => result,
         _ = terminate.recv() => Ok(()),
         _ = interrupt.recv() => Ok(()),
     }

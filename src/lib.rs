@@ -1,5 +1,5 @@
-//! A click counter app, syncing its counter over a WebSocket to its web
-//! frontend embedded in the binary.
+//! The app's server, serving its web frontend embedded in the binary and
+//! keeping it in sync over a WebSocket.
 
 mod counter;
 mod live;
