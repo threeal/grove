@@ -3,6 +3,7 @@
 
 mod counter;
 mod files;
+mod hosts;
 mod live;
 
 use std::io;
@@ -37,10 +38,13 @@ const INDEX: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/web/index.html"))
 /// unknown paths. Paths whose last segment has a file extension get 404
 /// instead, since they ask for a file, not a page.
 ///
+/// Every request is refused with 403 unless it's sent to `localhost`, an IP
+/// address, or one of the names in `allowed_hosts`.
+///
 /// # Errors
 ///
 /// Returns an error if `folder` isn't a folder that can be opened.
-pub fn router(folder: &Path) -> io::Result<Router> {
+pub fn router(folder: &Path, allowed_hosts: &[String]) -> io::Result<Router> {
     let api = Router::new()
         .route("/ws", get(live::upgrade::<Counter>))
         .fallback(|| async { StatusCode::NOT_FOUND })
@@ -49,7 +53,8 @@ pub fn router(folder: &Path) -> io::Result<Router> {
             env!("CARGO_PKG_VERSION"),
         ))
         .merge(files::router(folder)?);
-    Ok(Router::new().nest("/api", api).fallback_service(get(serve)))
+    let router = Router::new().nest("/api", api).fallback_service(get(serve));
+    Ok(hosts::refuse_unknown(router, allowed_hosts))
 }
 
 /// Serves the embedded file at the request's path, or if there's none,
@@ -83,13 +88,14 @@ mod tests {
     /// Creates the app's router, serving the web frontend's `public` folder.
     fn app() -> Router {
         let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/web/public");
-        router(Path::new(folder)).unwrap()
+        router(Path::new(folder), &[]).unwrap()
     }
 
     async fn send(app: &Router, method: Method, uri: &str) -> (StatusCode, String, Vec<u8>) {
         let request = Request::builder()
             .method(method)
             .uri(uri)
+            .header(header::HOST, "localhost")
             .body(Body::empty())
             .unwrap();
         let response = app.clone().oneshot(request).await.unwrap();
@@ -121,7 +127,7 @@ mod tests {
 
     #[test]
     fn reject_serving_missing_folder() {
-        assert!(router(Path::new("does/not/exist")).is_err());
+        assert!(router(Path::new("does/not/exist"), &[]).is_err());
     }
 
     #[tokio::test]
@@ -133,6 +139,19 @@ mod tests {
         let (status, content_type, _) = send(&app(), Method::GET, "/api/files/react.svg").await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(content_type, "image/svg+xml");
+    }
+
+    #[tokio::test]
+    async fn refuse_unknown_host() {
+        for uri in ["/", "/api/ws", "/api/folders/", "/api/files/react.svg"] {
+            let request = Request::builder()
+                .uri(uri)
+                .header(header::HOST, "example.com")
+                .body(Body::empty())
+                .unwrap();
+            let response = app().oneshot(request).await.unwrap();
+            assert_eq!(response.status(), StatusCode::FORBIDDEN, "{uri}");
+        }
     }
 
     #[tokio::test]
