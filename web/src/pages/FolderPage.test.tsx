@@ -1,7 +1,7 @@
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { expect, test } from "vitest";
 import { render } from "vitest-browser-react";
-import { page } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import type { Folder } from "../files/folder.ts";
 import { Client, ClientContext } from "../live/index.ts";
@@ -12,13 +12,14 @@ import FolderPage from "./FolderPage.tsx";
  * Renders the page at `url`, connected to a fake server.
  *
  * @param url - The page's URL.
- * @returns The rendered screen, the connection, and a function that syncs the folder at a path.
+ * @returns The rendered screen, the router, the connection, and a function that syncs the folder at
+ *   a path.
  */
 async function renderPage(url: string) {
   const connection = new FakeConnection();
   const client = new Client(connection.connect);
   connection.open();
-  const routes = ["/", "/browse/*"].map((path) => ({ path, Component: FolderPage }));
+  const routes = ["/", "/browse/*", "/view/*"].map((path) => ({ path, Component: FolderPage }));
   const router = createMemoryRouter(routes, { initialEntries: [url] });
   const screen = await render(
     <ClientContext value={client}>
@@ -30,7 +31,7 @@ async function renderPage(url: string) {
     await expect.poll(() => connection.sent).toContainEqual({ type: "subscribe", key });
     connection.receive({ type: "sync", key, value: folder });
   };
-  return { screen, connection, sync };
+  return { screen, router, connection, sync };
 }
 
 test("folders open and lead back up", async () => {
@@ -58,12 +59,12 @@ test("files link to their contents and show their details", async () => {
   const { screen, sync } = await renderPage("/browse/a/");
   await sync("a", {
     entries: [
-      { name: "shot 1.png", kind: "file", size: 1500, modified },
+      { name: "notes 1.md", kind: "file", size: 1500, modified },
       { name: "socket", kind: "other", size: null, modified: null },
     ],
   });
-  const link = screen.getByRole("link", { name: "shot 1.png" });
-  await expect.element(link).toHaveAttribute("href", "/api/files/a/shot%201.png");
+  const link = screen.getByRole("link", { name: "notes 1.md" });
+  await expect.element(link).toHaveAttribute("href", "/api/files/a/notes%201.md");
   await expect.element(link).toHaveAttribute("target", "_blank");
   await expect.element(screen.getByText("1.5 kB")).toBeVisible();
   await expect.element(screen.getByText(/2027/)).toBeVisible();
@@ -89,4 +90,60 @@ test("the listing follows the folder's changes", async () => {
   await sync("a", { error: "missing" });
   await expect.element(screen.getByText("This folder doesn't exist.")).toBeVisible();
   await expect.element(screen.getByRole("link", { name: "Home" })).toBeVisible();
+});
+
+/**
+ * Creates an image file's entry.
+ *
+ * @param name - The file's name.
+ * @param modified - When it was last modified.
+ * @returns The entry.
+ */
+function imageEntry(name: string, modified = 1) {
+  return { name, kind: "file", size: 1, modified } as const;
+}
+
+test("images open over the listing and close back to it", async () => {
+  const { screen, router, sync } = await renderPage("/browse/a");
+  await sync("a", {
+    entries: [imageEntry("1.png"), imageEntry("2.txt"), imageEntry("3.png")],
+  });
+  await screen.getByRole("link", { name: "1.png" }).click();
+  expect(router.state.location.pathname).toBe("/view/a/1.png");
+  const image = screen.getByRole("img");
+  await expect.element(image).toHaveAttribute("src", "/api/files/a/1.png?modified=1");
+  await expect.element(screen.getByText("1 of 2")).toBeVisible();
+
+  await screen.getByRole("link", { name: /Next/ }).click();
+  await expect.element(image).toHaveAttribute("alt", "3.png");
+  await expect.element(screen.getByRole("link", { name: /Next/ })).not.toBeInTheDocument();
+  await userEvent.keyboard("{ArrowRight}");
+  await userEvent.keyboard("{ArrowLeft}");
+  await expect.element(image).toHaveAttribute("alt", "1.png");
+
+  await screen.getByRole("button", { name: "Close" }).click();
+  await expect.element(screen.getByRole("dialog")).not.toBeInTheDocument();
+  expect(router.state.location.pathname).toBe("/browse/a");
+  expect(router.state.historyAction).toBe("POP");
+});
+
+test("an image opened by its link closes to its folder", async () => {
+  const { screen, router, sync } = await renderPage("/view/a/1.png");
+  await sync("a", { entries: [imageEntry("1.png")] });
+  await expect.element(screen.getByRole("dialog", { name: "1.png" })).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(screen.getByRole("dialog")).not.toBeInTheDocument();
+  expect(router.state.location.pathname).toBe("/browse/a");
+});
+
+test("an open image follows its file's changes", async () => {
+  const { screen, sync } = await renderPage("/view/1.png");
+  await sync("", { entries: [imageEntry("1.png"), imageEntry("2.png")] });
+  const image = screen.getByRole("img");
+  await expect.element(image).toHaveAttribute("src", "/api/files/1.png?modified=1");
+  await sync("", { entries: [imageEntry("1.png", 2), imageEntry("2.png")] });
+  await expect.element(image).toHaveAttribute("src", "/api/files/1.png?modified=2");
+  await sync("", { entries: [imageEntry("2.png")] });
+  await expect.element(screen.getByText("There's no such image in this folder.")).toBeVisible();
+  await expect.element(screen.getByRole("link", { name: /Next/ })).not.toBeInTheDocument();
 });

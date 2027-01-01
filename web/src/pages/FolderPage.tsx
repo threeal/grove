@@ -1,8 +1,9 @@
-import { useParams } from "react-router";
+import { useMatch } from "react-router";
 
 import Breadcrumbs from "../components/Breadcrumbs.tsx";
 import Description from "../components/Description.tsx";
 import EntryTable from "../components/EntryTable.tsx";
+import ImageView from "../components/ImageView.tsx";
 import Loading from "../components/Loading.tsx";
 import { type Folder, folderKey, FolderSchema } from "../files/folder.ts";
 import { useConnected, useSynced } from "../live/index.ts";
@@ -14,13 +15,16 @@ const ERROR_DESCRIPTIONS = {
 };
 
 /**
- * Renders the folder at the path in the page's URL, following its changes.
+ * Renders the folder at the path in the page's URL, following its changes, with one of its images
+ * shown in full if the URL is the image's.
  *
  * @returns The folder page content.
  */
 export default function FolderPage() {
-  const { "*": splat = "" } = useParams();
-  const path = splat.split("/").filter(Boolean).join("/");
+  const browsed = splitPath(useMatch("/browse/*")?.params["*"]);
+  const viewed = splitPath(useMatch("/view/*")?.params["*"]);
+  const image = viewed.at(-1);
+  const path = (image === undefined ? browsed : viewed.slice(0, -1)).join("/");
   const folder = useSynced(folderKey(path), FolderSchema);
   const connected = useConnected();
   return (
@@ -34,10 +38,17 @@ export default function FolderPage() {
             <Description>The server can&apos;t be reached, so this may be outdated.</Description>
           )}
           <FolderContent path={path} folder={folder} />
+          {image !== undefined && "entries" in folder && (
+            <ImageView folder={path} entries={folder.entries} name={image} />
+          )}
         </>
       )}
     </>
   );
+}
+
+function splitPath(path = ""): string[] {
+  return path.split("/").filter(Boolean);
 }
 
 /**

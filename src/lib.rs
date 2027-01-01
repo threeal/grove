@@ -39,8 +39,9 @@ const INDEX: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/web/index.html"))
 /// Requests for other paths without a matching file fall back to the web
 /// frontend's `index.html`, so its client-side router handles them, including
 /// unknown paths. Paths whose last segment has a file extension get 404
-/// instead, since they ask for a file, not a page, except under `/browse/`,
-/// where the rest of a page's path is the path of a folder.
+/// instead, since they ask for a file, not a page, except under `/browse/`
+/// and `/view/`, where the rest of a page's path is the path of a folder or an
+/// image.
 ///
 /// Every request is refused with 403 unless it's sent to `localhost`, an IP
 /// address, or one of the names in `allowed_hosts`.
@@ -76,7 +77,9 @@ async fn serve(uri: Uri) -> Response {
 /// Returns whether `path`, without its leading slash, asks for a page instead
 /// of a file.
 fn is_page(path: &str) -> bool {
-    path.starts_with("browse/") || Path::new(path).extension().is_none()
+    path.starts_with("browse/")
+        || path.starts_with("view/")
+        || Path::new(path).extension().is_none()
 }
 
 /// Creates a response with `file`'s contents and the content type guessed
@@ -190,7 +193,12 @@ mod tests {
 
     #[tokio::test]
     async fn fall_back_to_index_on_page_path() {
-        for path in ["/does/not/exist", "/browse/a/v1.2", "/browse/a.txt"] {
+        for path in [
+            "/does/not/exist",
+            "/browse/a/v1.2",
+            "/browse/a.txt",
+            "/view/a.png",
+        ] {
             let response = send(&app(), Method::GET, path).await;
             assert_eq!(
                 response,

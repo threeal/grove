@@ -1,13 +1,15 @@
 import { Link } from "react-router";
 
-import { type Entry, fileUrl, folderPageUrl, joinPath } from "../files/folder.ts";
+import { type Entry, fileUrl, folderPageUrl, joinPath, viewPageUrl } from "../files/folder.ts";
 import { formatSize, formatTime } from "../files/format.ts";
+import { isImage } from "../files/image.ts";
+import { OPENED_STATE } from "./ImageView.tsx";
 
 import styles from "./EntryTable.module.css";
 
 /**
- * Renders a folder's entries as a table, where a folder links to its page and a file opens its
- * contents in a new tab.
+ * Renders a folder's entries as a table, where a folder links to its page, an image to its view,
+ * and any other file opens its contents in a new tab.
  *
  * @param props - The component props.
  * @param props.folder - The folder's path.
@@ -57,6 +59,14 @@ function EntryName({ entry, path }: { entry: Entry; path: string }) {
         </Link>
       );
     case "file":
+      if (isImage(entry.name)) {
+        return (
+          <Link to={viewPageUrl(path)} state={OPENED_STATE} className={styles.name}>
+            <Icon>🖼️</Icon>
+            {entry.name}
+          </Link>
+        );
+      }
       return (
         <a href={fileUrl(path)} target="_blank" rel="noreferrer" className={styles.name}>
           <Icon>📄</Icon>
