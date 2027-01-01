@@ -2,8 +2,10 @@
 //! keeping it in sync over a WebSocket.
 
 mod counter;
+mod files;
 mod live;
 
+use std::io;
 use std::path::Path;
 
 use axum::Router;
@@ -21,26 +23,33 @@ static WEB: Dir<'static> = include_dir!("$OUT_DIR/web");
 /// file.
 const INDEX: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/web/index.html"));
 
-/// Creates the router that serves the app's WebSocket and the embedded web
-/// frontend.
+/// Creates the router that serves the app's WebSocket, the files in `folder`,
+/// and the embedded web frontend.
 ///
 /// The WebSocket at `/api/ws` serves the `counter.increment` call and the
-/// `counter` synced object, kept in memory and starting from zero. Other paths
-/// under `/api` get 404.
+/// `counter` synced object, kept in memory and starting from zero. The
+/// folders in `folder` are listed at `/api/folders/{path}` and its files are
+/// served at `/api/files/{path}`, both read-only. Other paths under `/api` get
+/// 404.
 ///
 /// Requests for other paths without a matching file fall back to the web
 /// frontend's `index.html`, so its client-side router handles them, including
 /// unknown paths. Paths whose last segment has a file extension get 404
 /// instead, since they ask for a file, not a page.
-pub fn router() -> Router {
+///
+/// # Errors
+///
+/// Returns an error if `folder` isn't a folder that can be opened.
+pub fn router(folder: &Path) -> io::Result<Router> {
     let api = Router::new()
         .route("/ws", get(live::upgrade::<Counter>))
         .fallback(|| async { StatusCode::NOT_FOUND })
         .with_state(live::Server::new(
             Counter::default(),
             env!("CARGO_PKG_VERSION"),
-        ));
-    Router::new().nest("/api", api).fallback_service(get(serve))
+        ))
+        .merge(files::router(folder)?);
+    Ok(Router::new().nest("/api", api).fallback_service(get(serve)))
 }
 
 /// Serves the embedded file at the request's path, or if there's none,
@@ -71,6 +80,12 @@ mod tests {
     use serde_json::json;
     use tower::ServiceExt;
 
+    /// Creates the app's router, serving the web frontend's `public` folder.
+    fn app() -> Router {
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/web/public");
+        router(Path::new(folder)).unwrap()
+    }
+
     async fn send(app: &Router, method: Method, uri: &str) -> (StatusCode, String, Vec<u8>) {
         let request = Request::builder()
             .method(method)
@@ -90,7 +105,7 @@ mod tests {
     #[tokio::test]
     async fn serve_counter_over_websocket() {
         let path = concat!("/api/ws?version=", env!("CARGO_PKG_VERSION"));
-        let mut client = Client::connect(router(), path).await;
+        let mut client = Client::connect(app(), path).await;
         client
             .send(&json!({"type": "subscribe", "key": "counter"}))
             .await;
@@ -104,15 +119,31 @@ mod tests {
         assert_eq!(client.receive().await, result);
     }
 
+    #[test]
+    fn reject_serving_missing_folder() {
+        assert!(router(Path::new("does/not/exist")).is_err());
+    }
+
+    #[tokio::test]
+    async fn serve_folder_over_http() {
+        let (status, _, body) = send(&app(), Method::GET, "/api/folders/").await;
+        assert_eq!(status, StatusCode::OK);
+        let entries: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(entries[0]["name"], "react.svg");
+        let (status, content_type, _) = send(&app(), Method::GET, "/api/files/react.svg").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(content_type, "image/svg+xml");
+    }
+
     #[tokio::test]
     async fn reject_unknown_api_path() {
-        let (status, _, _) = send(&router(), Method::GET, "/api/does/not/exist").await;
+        let (status, _, _) = send(&app(), Method::GET, "/api/does/not/exist").await;
         assert_eq!(status, StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]
     async fn serve_existing_file() {
-        let response = send(&router(), Method::GET, "/react.svg").await;
+        let response = send(&app(), Method::GET, "/react.svg").await;
         let file = WEB.get_file("react.svg").unwrap();
         assert_eq!(
             response,
@@ -126,7 +157,7 @@ mod tests {
 
     #[tokio::test]
     async fn serve_index_on_root() {
-        let response = send(&router(), Method::GET, "/").await;
+        let response = send(&app(), Method::GET, "/").await;
         assert_eq!(
             response,
             (
@@ -139,7 +170,7 @@ mod tests {
 
     #[tokio::test]
     async fn fall_back_to_index_on_unknown_path() {
-        let response = send(&router(), Method::GET, "/does/not/exist").await;
+        let response = send(&app(), Method::GET, "/does/not/exist").await;
         assert_eq!(
             response,
             (
@@ -153,14 +184,14 @@ mod tests {
     #[tokio::test]
     async fn respond_not_found_on_unknown_file() {
         for path in ["/robots.txt", "/assets/index-old.js"] {
-            let (status, _, _) = send(&router(), Method::GET, path).await;
+            let (status, _, _) = send(&app(), Method::GET, path).await;
             assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
         }
     }
 
     #[tokio::test]
     async fn reject_non_get_request() {
-        let (status, _, _) = send(&router(), Method::POST, "/").await;
+        let (status, _, _) = send(&app(), Method::POST, "/").await;
         assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
     }
 }
