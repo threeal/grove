@@ -6,24 +6,22 @@ It's at an early stage: it only browses folders and opens the files in them, wit
 
 ## Usage
 
-Run Grove with the folder to serve, or without one to serve the current directory, then open <http://127.0.0.1:3000>:
+Run Grove with the folder to serve, or without one to serve the current directory, then open one of the URLs it prints:
 
 ```sh
 grove ~/Pictures
 ```
 
-It only accepts connections from the same machine by default, on port 3000. To open it from other machines, listen on every address with `--host`, and optionally pick another port with `--port`:
+It listens on every address of the machine by default, on port 3000, so the files can be opened from other devices. **There's no login, so anyone on the same network can read every file in the served folder, including hidden ones.** Symlinks that lead outside the folder aren't followed. To accept connections only from the same machine, listen on `127.0.0.1` with `--host`, and to use another port, set it with `--port`:
 
 ```sh
-grove --host 0.0.0.0 --port 8080 ~/Pictures
+grove --host 127.0.0.1 --port 8080 ~/Pictures
 ```
 
-There's no login, so anyone who can connect can read every file in the served folder, including hidden ones. Symlinks that lead outside the folder aren't followed.
-
-Open it from other machines by IP address, such as `http://192.168.1.2:8080`. Requests to a host name other than `localhost` are refused, so that other websites can't read the files by pointing their own domain at the server. To open it by name, allow each name with `--allow-host`:
+Requests to a host name other than `localhost` are refused, so that other websites can't read the files by pointing their own domain at the server. IP addresses always work, and to open it by name, allow each name with `--allow-host`:
 
 ```sh
-grove --host 0.0.0.0 --allow-host my-machine.local ~/Pictures
+grove --allow-host my-machine.local ~/Pictures
 ```
 
 The same goes for the name of a reverse proxy in front of it, which also has to forward WebSocket upgrades and the original `Host` header.
