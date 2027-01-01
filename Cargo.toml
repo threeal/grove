@@ -9,6 +9,7 @@ description = "Light workspace in the browser for the files on a machine"
 
 [dependencies]
 axum = { version = "0.8.9", features = ["ws"] }
+clap = "4.6.10"
 futures-util = { version = "0.3.34", default-features = false }
 include_dir = "0.7.4"
 mime_guess = "2.0.5"

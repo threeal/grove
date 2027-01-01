@@ -1,39 +1,70 @@
-//! Runs the app's server, serving its embedded web frontend.
+//! Runs the app's server from the command line, serving its embedded web
+//! frontend.
 //!
-//! The server listens on the address given by the `HOST` and `PORT`
-//! environment variables, defaulting to `127.0.0.1` and `3000`, and stops as
-//! soon as it receives SIGTERM or SIGINT. It serves the files in the folder
-//! given as the first argument, defaulting to the current directory.
-//!
-//! Requests have to be sent to `localhost`, an IP address, or one of the
-//! comma-separated names in the `ALLOWED_HOSTS` environment variable.
+//! The server stops as soon as it receives SIGTERM or SIGINT.
 
+use std::io;
 use std::path::PathBuf;
-use std::{env, io};
 
+use clap::{Arg, ArgAction, ArgMatches, Command, value_parser};
 use tokio::signal::unix::{SignalKind, signal};
 
 #[tokio::main]
-async fn main() -> io::Result<()> {
-    let host = env::var("HOST").unwrap_or_else(|_| "127.0.0.1".to_owned());
-    let port = match env::var("PORT") {
-        Ok(port) => port
-            .parse::<u16>()
-            .map_err(|err| io::Error::other(format!("invalid PORT {port:?}: {err}")))?,
-        Err(_) => 3000,
-    };
+async fn main() {
+    if let Err(err) = run(&command().get_matches()).await {
+        eprintln!("error: {err}");
+        std::process::exit(1);
+    }
+}
 
-    let allowed_hosts: Vec<_> = env::var("ALLOWED_HOSTS")
+/// Creates the definition of the command and its arguments.
+fn command() -> Command {
+    Command::new("grove")
+        .version(env!("CARGO_PKG_VERSION"))
+        .about("Browse the files in a folder from a web browser")
+        .arg(
+            Arg::new("folder")
+                .help("The folder to serve")
+                .value_parser(value_parser!(PathBuf))
+                .default_value("."),
+        )
+        .arg(
+            Arg::new("host")
+                .long("host")
+                .value_name("ADDRESS")
+                .help("The address to listen on, such as 0.0.0.0 to accept other machines")
+                .default_value("127.0.0.1"),
+        )
+        .arg(
+            Arg::new("port")
+                .short('p')
+                .long("port")
+                .value_name("PORT")
+                .help("The port to listen on")
+                .value_parser(value_parser!(u16))
+                .default_value("3000"),
+        )
+        .arg(
+            Arg::new("allow-host")
+                .long("allow-host")
+                .value_name("NAME")
+                .help("A host name to allow opening the app by, besides localhost and IP addresses; can be repeated")
+                .action(ArgAction::Append),
+        )
+}
+
+/// Runs the server as set by the arguments until it's told to stop.
+async fn run(matches: &ArgMatches) -> io::Result<()> {
+    let folder: &PathBuf = matches.get_one("folder").expect("folder has a default");
+    let host: &String = matches.get_one("host").expect("host has a default");
+    let port: u16 = *matches.get_one("port").expect("port has a default");
+    let allowed_hosts: Vec<String> = matches
+        .get_many("allow-host")
         .unwrap_or_default()
-        .split(',')
-        .map(|name| name.trim().to_owned())
-        .filter(|name| !name.is_empty())
+        .cloned()
         .collect();
 
-    let folder = env::args_os()
-        .nth(1)
-        .map_or_else(|| PathBuf::from("."), PathBuf::from);
-    let router = grove::router(&folder, &allowed_hosts)
+    let router = grove::router(folder, &allowed_hosts)
         .map_err(|err| io::Error::other(format!("can't serve {}: {err}", folder.display())))?;
 
     // Handled explicitly, since a process running as PID 1, such as in a
@@ -41,7 +72,9 @@ async fn main() -> io::Result<()> {
     let mut terminate = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
 
-    let listener = tokio::net::TcpListener::bind((host.as_str(), port)).await?;
+    let listener = tokio::net::TcpListener::bind((host.as_str(), port))
+        .await
+        .map_err(|err| io::Error::other(format!("can't listen on {host} port {port}: {err}")))?;
     println!("Server listening at http://{}", listener.local_addr()?);
 
     // Stops without waiting for connections to close, since open WebSockets
