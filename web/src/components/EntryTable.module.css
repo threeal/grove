@@ -20,6 +20,11 @@
 .table tbody tr:hover {
   background-color: rgba(128, 128, 128, 0.12);
 }
+.table button {
+  padding: 0.1em 0.6em;
+  min-width: 5.5em;
+  font-size: 0.875em;
+}
 .name {
   display: block;
   color: inherit;
