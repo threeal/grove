@@ -8,6 +8,8 @@ jobs:
     runs-on: ubuntu-26.04
     permissions:
       contents: write
+    outputs:
+      name: ${{ steps.package.outputs.name }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -18,6 +20,10 @@ jobs:
           echo "$VERSION"
           test "${GITHUB_REF_NAME#v}" = "$VERSION"
 
+      - name: Get package name
+        id: package
+        run: echo "name=$(yq -p toml -oy '.package.name' Cargo.toml)" >> "$GITHUB_OUTPUT"
+
       - name: Create draft release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -26,11 +32,23 @@ jobs:
   build:
     name: Build
     needs: draft
-    runs-on: ubuntu-26.04
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-26.04
+            target: x86_64-unknown-linux-musl
+          - os: ubuntu-26.04-arm
+            target: aarch64-unknown-linux-musl
+          - os: macos-26
+            target: aarch64-apple-darwin
+          - os: macos-26-intel
+            target: x86_64-apple-darwin
     permissions:
       contents: write
     env:
-      TARGET: x86_64-unknown-linux-musl
+      ARCHIVE: ${{ needs.draft.outputs.name }}-${{ matrix.target }}.tar.gz
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -38,7 +56,7 @@ jobs:
       - name: Install toolchain
         run: |
           rustup install
-          rustup target add "$TARGET"
+          rustup target add ${{ matrix.target }}
 
       - name: Setup pnpm
         uses: threeal/setup-pnpm-action@v2.1.1
@@ -46,14 +64,12 @@ jobs:
           version-file: web/package.json
 
       - name: Build
-        run: cargo build --release --locked --target "$TARGET"
+        run: cargo install --path . --root dist --locked --target ${{ matrix.target }}
 
-      - name: Archive binary
-        run: |
-          NAME=$(yq -p toml -oy '.package.name' Cargo.toml)
-          tar -czf "$NAME-$TARGET.tar.gz" -C "target/$TARGET/release" "$NAME"
+      - name: Archive binaries
+        run: tar -acf ${{ env.ARCHIVE }} -C dist/bin .
 
-      - name: Upload binary
+      - name: Upload binaries
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" *.tar.gz --clobber
+        run: gh release upload ${{ github.ref_name }} ${{ env.ARCHIVE }} --clobber
