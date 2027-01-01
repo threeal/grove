@@ -4,6 +4,9 @@
 //! environment variables, defaulting to `127.0.0.1` and `3000`, and stops as
 //! soon as it receives SIGTERM or SIGINT. It serves the files in the folder
 //! given as the first argument, defaulting to the current directory.
+//!
+//! Requests have to be sent to `localhost`, an IP address, or one of the
+//! comma-separated names in the `ALLOWED_HOSTS` environment variable.
 
 use std::path::PathBuf;
 use std::{env, io};
@@ -20,10 +23,17 @@ async fn main() -> io::Result<()> {
         Err(_) => 3000,
     };
 
+    let allowed_hosts: Vec<_> = env::var("ALLOWED_HOSTS")
+        .unwrap_or_default()
+        .split(',')
+        .map(|name| name.trim().to_owned())
+        .filter(|name| !name.is_empty())
+        .collect();
+
     let folder = env::args_os()
         .nth(1)
         .map_or_else(|| PathBuf::from("."), PathBuf::from);
-    let router = grove::router(&folder)
+    let router = grove::router(&folder, &allowed_hosts)
         .map_err(|err| io::Error::other(format!("can't serve {}: {err}", folder.display())))?;
 
     // Handled explicitly, since a process running as PID 1, such as in a

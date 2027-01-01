@@ -56,9 +56,15 @@ HOST=0.0.0.0 PORT=8080 ./grove
 
 There's no login, so anyone who can connect can read every file in the served folder, including hidden ones. Symlinks that lead outside the folder aren't followed.
 
+From another machine, open it by IP address, such as `http://192.168.1.2:8080`. Requests to a host name other than `localhost` are refused, so that other websites can't read the files by pointing their own domain at the server. To open it by name, list the names it's known by, separated by commas, in the `ALLOWED_HOSTS` environment variable:
+
+```sh
+HOST=0.0.0.0 PORT=8080 ALLOWED_HOSTS=files.example.com,my-server.local ./grove
+```
+
 It exits as soon as it receives SIGTERM or SIGINT, without waiting for open connections, and the pages reconnect once it's back.
 
-The WebSocket refuses connections from pages whose `Origin` doesn't match the request's `Host`, so that other websites can't connect on a user's behalf. Behind a reverse proxy, forward the original `Host` header along with the WebSocket upgrade, or every page fails to connect. With [nginx](https://nginx.org/):
+The WebSocket refuses connections from pages whose `Origin` doesn't match the request's `Host`, so that other websites can't connect on a user's behalf. Behind a reverse proxy, forward the original `Host` header along with the WebSocket upgrade, or every page fails to connect, and add the name the proxy is reached by to `ALLOWED_HOSTS`. With [nginx](https://nginx.org/):
 
 ```nginx
 location / {
