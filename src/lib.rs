@@ -6,6 +6,7 @@ mod files;
 mod folder;
 mod hosts;
 mod live;
+mod urls;
 
 use std::io;
 use std::path::Path;
@@ -18,6 +19,8 @@ use include_dir::{Dir, File, include_dir};
 
 use crate::app::App;
 use crate::files::Root;
+
+pub use crate::urls::open_urls;
 
 /// The built web frontend, embedded from where the build script builds it.
 static WEB: Dir<'static> = include_dir!("$OUT_DIR/web");
