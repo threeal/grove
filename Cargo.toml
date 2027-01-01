@@ -1,0 +1,36 @@
+[package]
+name = "counter"
+version = "1.0.0"
+edition = "2024"
+publish = false
+rust-version = "1.101"
+
+[dependencies]
+axum = { version = "0.8.9", features = ["ws"] }
+futures-util = { version = "0.3.34", default-features = false }
+include_dir = "0.7.4"
+mime_guess = "2.0.5"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tokio = { version = "1.55.1", features = ["macros", "net", "rt-multi-thread", "signal", "time"] }
+tokio-stream = { version = "0.1.19", default-features = false, features = ["sync"] }
+
+[dev-dependencies]
+http-body-util = "0.1.5"
+tokio = { version = "1.55.1", features = ["test-util"] }
+tokio-tungstenite = "0.30.0"
+tower = { version = "0.5.3", features = ["util"] }
+
+[lints.cargo]
+default = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+nursery = { level = "deny", priority = -1 }
+cargo = { level = "deny", priority = -1 }
+multiple_crate_versions = "allow"
+
+[lints.rust]
+warnings = "deny"
+missing_docs = "deny"
