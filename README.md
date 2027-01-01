@@ -20,6 +20,12 @@ Build and run the app, then open <http://127.0.0.1:3000>:
 cargo run
 ```
 
+It serves the files in the current directory. To serve another folder, pass its path:
+
+```sh
+cargo run -- ~/Pictures
+```
+
 The build embeds the web frontend in the binary, so there's no separate dev server: after changing the code on either side, run `cargo run` again. The build script rebuilds the frontend only when a path listed in `WEB_INPUTS` in `build.rs` changes, so when the frontend build starts reading a new file, such as another config file, add it there, or the app keeps serving the old frontend.
 
 Run the Rust tests with coverage:
@@ -42,11 +48,13 @@ When the pre-commit hook fixes files, it stops the commit so you can review the 
 
 ## Deploying
 
-The binary contains the whole app, so deploying it means copying it to the server and running it. It listens on the address given by the `HOST` and `PORT` environment variables, defaulting to `127.0.0.1` and `3000`, so set `HOST=0.0.0.0` to accept connections from other machines:
+The binary contains the whole app, so deploying it means copying it to the server and running it. It serves the files in the folder given as its argument, defaulting to the current directory, and listens on the address given by the `HOST` and `PORT` environment variables, defaulting to `127.0.0.1` and `3000`, so set `HOST=0.0.0.0` to accept connections from other machines:
 
 ```sh
 HOST=0.0.0.0 PORT=8080 ./grove
 ```
+
+There's no login, so anyone who can connect can read every file in the served folder, including hidden ones. Symlinks that lead outside the folder aren't followed.
 
 It exits as soon as it receives SIGTERM or SIGINT, without waiting for open connections, and the pages reconnect once it's back.
 
