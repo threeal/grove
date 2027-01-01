@@ -1,5 +1,5 @@
-//! The read-only HTTP routes that list the folders and serve the files inside
-//! the served folder.
+//! The served folder, and the read-only HTTP route that serves the files
+//! inside it.
 
 use std::fs::{self, DirEntry, Metadata};
 use std::io::{self, ErrorKind};
@@ -7,36 +7,19 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
+use axum::Router;
 use axum::extract::{Path as UrlPath, Request, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use axum::{Json, Router};
 use serde::Serialize;
 use tower_http::services::ServeFile;
 
-/// Creates the router that lists the folders in `folder` at `/folders/{path}`,
-/// with `/folders/` for `folder` itself, and serves its files at
-/// `/files/{path}`.
-///
-/// It fails if `folder` isn't a folder that can be opened.
-pub fn router(folder: &Path) -> io::Result<Router> {
-    Ok(Router::new()
-        .route("/folders/", get(list_folder))
-        .route("/folders/{*path}", get(list_folder))
+/// Creates the router that serves the files in `root` at `/files/{path}`.
+pub fn router(root: Root) -> Router {
+    Router::new()
         .route("/files/{*path}", get(serve_file))
-        .with_state(Root::open(folder)?))
-}
-
-/// Responds with the entries of the folder at `path`, or of the served folder
-/// itself if there's no path.
-async fn list_folder(
-    State(root): State<Root>,
-    path: Option<UrlPath<String>>,
-) -> Result<Json<Vec<Entry>>, Error> {
-    let path = path.map_or_else(String::new, |UrlPath(path)| path);
-    let entries = run_blocking(move || root.list(Path::new(&path))).await?;
-    Ok(Json(entries))
+        .with_state(root)
 }
 
 /// Responds with the contents of the file at `path`.
@@ -60,7 +43,7 @@ async fn serve_file(
 
 /// Runs `operation`, which blocks on the file system, without blocking other
 /// requests.
-async fn run_blocking<T: Send + 'static>(operation: impl FnOnce() -> T + Send + 'static) -> T {
+pub async fn run_blocking<T: Send + 'static>(operation: impl FnOnce() -> T + Send + 'static) -> T {
     tokio::task::spawn_blocking(operation)
         .await
         .expect("file system operation should not panic")
@@ -68,11 +51,11 @@ async fn run_blocking<T: Send + 'static>(operation: impl FnOnce() -> T + Send + 
 
 /// The served folder, which nothing outside of can be reached through.
 #[derive(Clone)]
-struct Root(Arc<Path>);
+pub struct Root(Arc<Path>);
 
 impl Root {
     /// Opens `folder` as the served folder, failing if it isn't a folder.
-    fn open(folder: &Path) -> io::Result<Self> {
+    pub fn open(folder: &Path) -> io::Result<Self> {
         let path = folder.canonicalize()?;
         if path.is_dir() {
             Ok(Self(path.into()))
@@ -86,7 +69,7 @@ impl Root {
     ///
     /// A path that leads outside the served folder, such as through `..` or a
     /// symlink, is treated as not found.
-    fn resolve(&self, path: &Path) -> io::Result<PathBuf> {
+    pub fn resolve(&self, path: &Path) -> io::Result<PathBuf> {
         let path = self.0.join(path).canonicalize()?;
         if path.starts_with(&self.0) {
             Ok(path)
@@ -109,7 +92,7 @@ impl Root {
 
     /// Lists the entries of the folder at `path`, including hidden ones,
     /// sorted by name.
-    fn list(&self, path: &Path) -> io::Result<Vec<Entry>> {
+    pub fn list(&self, path: &Path) -> io::Result<Vec<Entry>> {
         let mut entries = fs::read_dir(self.resolve(path)?)?
             .map(|entry| entry.map(|entry| self.describe(&entry)))
             .collect::<io::Result<Vec<_>>>()?;
@@ -144,7 +127,7 @@ fn modified_millis(metadata: &Metadata) -> Option<u64> {
 
 /// An entry in a folder's listing.
 #[derive(Serialize)]
-struct Entry {
+pub struct Entry {
     /// The file name, with any invalid UTF-8 replaced.
     name: String,
     /// What the entry is.
@@ -169,24 +152,37 @@ enum Kind {
     Other,
 }
 
-/// A file system error, sent as the response status that fits it.
-struct Error(io::Error);
+/// Why a file or folder can't be opened.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Error {
+    /// There's no such file or folder inside the served folder.
+    Missing,
+    /// The server isn't permitted to read it.
+    Forbidden,
+    /// Reading it failed for another reason.
+    Failed,
+}
 
 impl From<io::Error> for Error {
     fn from(error: io::Error) -> Self {
-        Self(error)
+        match error.kind() {
+            ErrorKind::NotFound
+            | ErrorKind::NotADirectory
+            | ErrorKind::InvalidInput
+            | ErrorKind::InvalidFilename => Self::Missing,
+            ErrorKind::PermissionDenied => Self::Forbidden,
+            _ => Self::Failed,
+        }
     }
 }
 
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
-        let status = match self.0.kind() {
-            ErrorKind::NotFound
-            | ErrorKind::NotADirectory
-            | ErrorKind::InvalidInput
-            | ErrorKind::InvalidFilename => StatusCode::NOT_FOUND,
-            ErrorKind::PermissionDenied => StatusCode::FORBIDDEN,
-            _ => StatusCode::INTERNAL_SERVER_ERROR,
+        let status = match self {
+            Self::Missing => StatusCode::NOT_FOUND,
+            Self::Forbidden => StatusCode::FORBIDDEN,
+            Self::Failed => StatusCode::INTERNAL_SERVER_ERROR,
         };
         status.into_response()
     }
@@ -222,7 +218,8 @@ mod tests {
     }
 
     async fn send(folder: &Path, request: Request) -> Response {
-        router(folder).unwrap().oneshot(request).await.unwrap()
+        let router = router(Root::open(folder).unwrap());
+        router.oneshot(request).await.unwrap()
     }
 
     async fn fetch(folder: &Path, uri: &str) -> Response {
@@ -234,23 +231,22 @@ mod tests {
         body.to_bytes().to_vec()
     }
 
-    async fn list(folder: &Path, uri: &str) -> Value {
-        let response = fetch(folder, uri).await;
-        assert_eq!(response.status(), StatusCode::OK);
-        serde_json::from_slice(&read_body(response).await).unwrap()
+    fn list(folder: &Path, path: &str) -> Value {
+        let entries = Root::open(folder).unwrap().list(Path::new(path));
+        serde_json::to_value(entries.unwrap()).unwrap()
     }
 
     #[test]
     fn reject_serving_anything_but_a_folder() {
         let (parent, _) = create_folders();
-        let error = router(&parent.path().join("nope")).unwrap_err();
+        let error = Root::open(&parent.path().join("nope")).err().unwrap();
         assert_eq!(error.kind(), ErrorKind::NotFound);
-        let error = router(&parent.path().join("secret.txt")).unwrap_err();
+        let error = Root::open(&parent.path().join("secret.txt")).err().unwrap();
         assert_eq!(error.kind(), ErrorKind::NotADirectory);
     }
 
-    #[tokio::test]
-    async fn list_entries_sorted_by_name() {
+    #[test]
+    fn list_entries_sorted_by_name() {
         let (_parent, served) = create_folders();
         fs::write(served.join("b.txt"), "hello").unwrap();
         set_modified(&served.join("b.txt"), 1_700_000_000_123);
@@ -258,7 +254,7 @@ mod tests {
         set_modified(&served.join(".screenshots"), 1_700_000_000_456);
         symlink("b.txt", served.join("a.txt")).unwrap();
         assert_eq!(
-            list(&served, "/folders/").await,
+            list(&served, ""),
             json!([
                 {"name": ".screenshots", "kind": "folder", "size": null, "modified": 1_700_000_000_456_u64},
                 {"name": "a.txt", "kind": "file", "size": 5, "modified": 1_700_000_000_123_u64},
@@ -267,25 +263,25 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn list_nested_folder() {
+    #[test]
+    fn list_nested_folder() {
         let (_parent, served) = create_folders();
         fs::create_dir_all(served.join("my files/v1.2")).unwrap();
         fs::write(served.join("my files/v1.2/a.txt"), "").unwrap();
         set_modified(&served.join("my files/v1.2/a.txt"), 0);
         assert_eq!(
-            list(&served, "/folders/my%20files/v1.2").await,
+            list(&served, "my files/v1.2"),
             json!([{"name": "a.txt", "kind": "file", "size": 0, "modified": 0}])
         );
     }
 
-    #[tokio::test]
-    async fn list_entries_that_cannot_be_opened_as_other() {
+    #[test]
+    fn list_entries_that_cannot_be_opened_as_other() {
         let (_parent, served) = create_folders();
         symlink("nope", served.join("broken")).unwrap();
         symlink("../secret.txt", served.join("outside")).unwrap();
         let _listener = UnixListener::bind(served.join("socket")).unwrap();
-        let entries = list(&served, "/folders/").await;
+        let entries = list(&served, "");
         let kinds: Vec<_> = entries
             .as_array()
             .unwrap()
@@ -344,8 +340,6 @@ mod tests {
             "/files/link.txt",
             "/files/link/secret.txt",
             &format!("/files/{}", absolute.display()),
-            "/folders/..",
-            "/folders/link",
         ] {
             let response = fetch(&served, uri).await;
             assert_eq!(response.status(), StatusCode::NOT_FOUND, "{uri}");
@@ -362,11 +356,21 @@ mod tests {
             "/files/folder",
             "/files/a.txt/nope",
             "/files/%00",
-            "/folders/nope",
-            "/folders/a.txt",
         ] {
             let response = fetch(&served, uri).await;
             assert_eq!(response.status(), StatusCode::NOT_FOUND, "{uri}");
+        }
+    }
+
+    #[test]
+    fn refuse_listing_what_is_not_a_folder_inside_the_served_folder() {
+        let (_parent, served) = create_folders();
+        symlink("..", served.join("link")).unwrap();
+        fs::write(served.join("a.txt"), "").unwrap();
+        let root = Root::open(&served).unwrap();
+        for path in ["..", "link", "/", "nope", "a.txt"] {
+            let error = root.list(Path::new(path)).err().unwrap();
+            assert_eq!(Error::from(error), Error::Missing, "{path}");
         }
     }
 
@@ -376,7 +380,7 @@ mod tests {
             (ErrorKind::PermissionDenied, StatusCode::FORBIDDEN),
             (ErrorKind::Other, StatusCode::INTERNAL_SERVER_ERROR),
         ] {
-            let response = Error(kind.into()).into_response();
+            let response = Error::from(io::Error::from(kind)).into_response();
             assert_eq!(response.status(), status, "{kind}");
         }
     }

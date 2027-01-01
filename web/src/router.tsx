@@ -1,9 +1,10 @@
 import { createBrowserRouter } from "react-router";
 
-import HomePage from "./pages/HomePage.tsx";
+import FolderPage from "./pages/FolderPage.tsx";
 import NotFoundPage from "./pages/NotFoundPage.tsx";
 
 export const router = createBrowserRouter([
-  { path: "/", Component: HomePage },
+  { path: "/", Component: FolderPage },
+  { path: "/browse/*", Component: FolderPage },
   { path: "*", Component: NotFoundPage },
 ]);

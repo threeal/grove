@@ -1,0 +1,9 @@
+.loading {
+  animation: appear 0.01s 0.5s backwards;
+}
+
+@keyframes appear {
+  from {
+    visibility: hidden;
+  }
+}

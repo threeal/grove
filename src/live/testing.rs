@@ -4,25 +4,27 @@ use axum::Router;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::Value;
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::watch;
+use tokio_stream::wrappers::WatchStream;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::{self, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
-use super::{Error, Service, Synced, Updates};
+use super::{Error, Service, Updates};
 
 /// A service with one synced object, `value`, which every call increments.
 ///
 /// Each call waits once before replying with its params, or with an error if
 /// its method is `fail`.
 pub struct Fake {
-    /// The synced object at `value`.
-    value: Synced<u64>,
+    /// The channel holding the synced object at `value`.
+    value: watch::Sender<u64>,
 }
 
 impl Default for Fake {
     fn default() -> Self {
         Self {
-            value: Synced::new(0),
+            value: watch::Sender::new(0),
         }
     }
 }
@@ -33,13 +35,14 @@ impl Service for Fake {
         if method == "fail" {
             Err(Error::new("failed", "the call failed"))
         } else {
-            self.value.modify(|value| *value += 1);
+            self.value.send_modify(|value| *value += 1);
             Ok(params.clone())
         }
     }
 
     fn subscribe(&self, key: &str) -> Option<Updates> {
-        (key == "value").then(|| self.value.subscribe())
+        (key == "value")
+            .then(|| Box::pin(WatchStream::new(self.value.subscribe()).map(Value::from)) as Updates)
     }
 }
 

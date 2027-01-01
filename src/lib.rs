@@ -1,8 +1,9 @@
 //! The app's server, serving its web frontend embedded in the binary and
 //! keeping it in sync over a WebSocket.
 
-mod counter;
+mod app;
 mod files;
+mod folder;
 mod hosts;
 mod live;
 
@@ -15,7 +16,8 @@ use axum::response::{Html, IntoResponse, Response};
 use axum::routing::get;
 use include_dir::{Dir, File, include_dir};
 
-use crate::counter::Counter;
+use crate::app::App;
+use crate::files::Root;
 
 /// The built web frontend, embedded from where the build script builds it.
 static WEB: Dir<'static> = include_dir!("$OUT_DIR/web");
@@ -27,16 +29,15 @@ const INDEX: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/web/index.html"))
 /// Creates the router that serves the app's WebSocket, the files in `folder`,
 /// and the embedded web frontend.
 ///
-/// The WebSocket at `/api/ws` serves the `counter.increment` call and the
-/// `counter` synced object, kept in memory and starting from zero. The
-/// folders in `folder` are listed at `/api/folders/{path}` and its files are
-/// served at `/api/files/{path}`, both read-only. Other paths under `/api` get
-/// 404.
+/// The WebSocket at `/api/ws` syncs the listing of each folder in `folder` as
+/// `folder:{path}`. Its files are served at `/api/files/{path}`, read-only.
+/// Other paths under `/api` get 404.
 ///
 /// Requests for other paths without a matching file fall back to the web
 /// frontend's `index.html`, so its client-side router handles them, including
 /// unknown paths. Paths whose last segment has a file extension get 404
-/// instead, since they ask for a file, not a page.
+/// instead, since they ask for a file, not a page, except under `/browse/`,
+/// where the rest of a page's path is the path of a folder.
 ///
 /// Every request is refused with 403 unless it's sent to `localhost`, an IP
 /// address, or one of the names in `allowed_hosts`.
@@ -45,14 +46,15 @@ const INDEX: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/web/index.html"))
 ///
 /// Returns an error if `folder` isn't a folder that can be opened.
 pub fn router(folder: &Path, allowed_hosts: &[String]) -> io::Result<Router> {
+    let root = Root::open(folder)?;
     let api = Router::new()
-        .route("/ws", get(live::upgrade::<Counter>))
+        .route("/ws", get(live::upgrade::<App>))
         .fallback(|| async { StatusCode::NOT_FOUND })
         .with_state(live::Server::new(
-            Counter::default(),
+            App::new(root.clone()),
             env!("CARGO_PKG_VERSION"),
         ))
-        .merge(files::router(folder)?);
+        .merge(files::router(root));
     let router = Router::new().nest("/api", api).fallback_service(get(serve));
     Ok(hosts::refuse_unknown(router, allowed_hosts))
 }
@@ -63,9 +65,15 @@ async fn serve(uri: Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
     match WEB.get_file(path) {
         Some(file) => file_response(file),
-        None if Path::new(path).extension().is_some() => StatusCode::NOT_FOUND.into_response(),
-        None => Html(INDEX).into_response(),
+        None if is_page(path) => Html(INDEX).into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
     }
+}
+
+/// Returns whether `path`, without its leading slash, asks for a page instead
+/// of a file.
+fn is_page(path: &str) -> bool {
+    path.starts_with("browse/") || Path::new(path).extension().is_none()
 }
 
 /// Creates a response with `file`'s contents and the content type guessed
@@ -109,20 +117,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn serve_counter_over_websocket() {
+    async fn serve_app_over_websocket() {
         let path = concat!("/api/ws?version=", env!("CARGO_PKG_VERSION"));
         let mut client = Client::connect(app(), path).await;
-        client
-            .send(&json!({"type": "subscribe", "key": "counter"}))
-            .await;
-        let sync = json!({"type": "sync", "key": "counter", "value": 0});
-        assert_eq!(client.receive().await, sync);
-        let call = json!({"type": "call", "id": 1, "method": "counter.increment"});
-        client.send(&call).await;
-        let sync = json!({"type": "sync", "key": "counter", "value": 1});
-        assert_eq!(client.receive().await, sync);
-        let result = json!({"type": "result", "id": 1, "value": null});
-        assert_eq!(client.receive().await, result);
+        let subscribe = json!({"type": "subscribe", "key": "folder:"});
+        client.send(&subscribe).await;
+        let sync = client.receive().await;
+        assert_eq!(sync["key"], "folder:");
+        assert_eq!(sync["value"]["entries"][0]["name"], "react.svg");
     }
 
     #[test]
@@ -131,11 +133,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn serve_folder_over_http() {
-        let (status, _, body) = send(&app(), Method::GET, "/api/folders/").await;
-        assert_eq!(status, StatusCode::OK);
-        let entries: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(entries[0]["name"], "react.svg");
+    async fn serve_file_in_folder() {
         let (status, content_type, _) = send(&app(), Method::GET, "/api/files/react.svg").await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(content_type, "image/svg+xml");
@@ -143,7 +141,7 @@ mod tests {
 
     #[tokio::test]
     async fn refuse_unknown_host() {
-        for uri in ["/", "/api/ws", "/api/folders/", "/api/files/react.svg"] {
+        for uri in ["/", "/api/ws", "/api/files/react.svg"] {
             let request = Request::builder()
                 .uri(uri)
                 .header(header::HOST, "example.com")
@@ -188,16 +186,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn fall_back_to_index_on_unknown_path() {
-        let response = send(&app(), Method::GET, "/does/not/exist").await;
-        assert_eq!(
-            response,
-            (
-                StatusCode::OK,
-                "text/html; charset=utf-8".to_owned(),
-                INDEX.to_vec()
-            )
-        );
+    async fn fall_back_to_index_on_page_path() {
+        for path in ["/does/not/exist", "/browse/a/v1.2", "/browse/a.txt"] {
+            let response = send(&app(), Method::GET, path).await;
+            assert_eq!(
+                response,
+                (
+                    StatusCode::OK,
+                    "text/html; charset=utf-8".to_owned(),
+                    INDEX.to_vec()
+                ),
+                "{path}"
+            );
+        }
     }
 
     #[tokio::test]
