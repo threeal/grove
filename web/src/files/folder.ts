@@ -72,6 +72,16 @@ export function folderPageUrl(path: string): string {
 }
 
 /**
+ * Returns the URL of the page that shows an image in full over its folder.
+ *
+ * @param path - The image's path.
+ * @returns The page's URL.
+ */
+export function viewPageUrl(path: string): string {
+  return `/view/${encodePath(path)}`;
+}
+
+/**
  * Returns the URL of a file's contents.
  *
  * @param path - The file's path.

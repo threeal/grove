@@ -1,7 +1,15 @@
 import * as v from "valibot";
 import { describe, expect, test } from "vitest";
 
-import { type Entry, fileUrl, folderKey, folderPageUrl, FolderSchema, joinPath } from "./folder.ts";
+import {
+  type Entry,
+  fileUrl,
+  folderKey,
+  folderPageUrl,
+  FolderSchema,
+  joinPath,
+  viewPageUrl,
+} from "./folder.ts";
 
 function entry(name: string, kind: Entry["kind"]): Entry {
   return { name, kind, size: null, modified: null };
@@ -50,6 +58,12 @@ describe("folderPageUrl", () => {
   test("returns the URL of a folder's page", () => {
     expect(folderPageUrl("")).toBe("/");
     expect(folderPageUrl("my files/v1.2")).toBe("/browse/my%20files/v1.2");
+  });
+});
+
+describe("viewPageUrl", () => {
+  test("returns the URL of an image's page", () => {
+    expect(viewPageUrl("my files/a.png")).toBe("/view/my%20files/a.png");
   });
 });
 
