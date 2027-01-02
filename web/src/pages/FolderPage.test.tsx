@@ -52,6 +52,32 @@ test("folders open and lead back up", async () => {
   await expect.element(screen.getByText("Home")).toHaveAttribute("aria-current", "page");
 });
 
+test("a folder stays until the next one is loaded", async () => {
+  const { screen, router, sync } = await renderPage("/");
+  const entries = Array.from({ length: 100 }, (_, index) => `${index}`).map(
+    (name) => ({ name, kind: "folder", size: null, modified: null }) as const,
+  );
+  await sync("", { entries });
+  await expect.element(screen.getByRole("link", { name: "99" })).toBeVisible();
+  window.scrollTo(0, 500);
+  await expect.poll(() => window.scrollY).toBe(500);
+
+  await screen.getByRole("link", { name: "20" }).click();
+  await expect.element(screen.getByText("Loading…")).toBeInTheDocument();
+  await expect.element(screen.getByRole("link", { name: "99" })).toBeInTheDocument();
+  await expect.element(screen.getByText("Home")).toHaveAttribute("aria-current", "page");
+  const scrolled = window.scrollY;
+  await sync("20", { entries });
+  await expect.element(screen.getByText("20").first()).toHaveAttribute("aria-current", "page");
+  await expect.poll(() => window.scrollY).toBe(0);
+
+  // The folder shown before is there right away, without waiting for it to sync.
+  await router.navigate(-1);
+  await expect.element(screen.getByText("Home")).toHaveAttribute("aria-current", "page");
+  await expect.element(screen.getByText("Loading…")).not.toBeInTheDocument();
+  await expect.poll(() => window.scrollY).toBe(scrolled);
+});
+
 test("files link to their contents and show their details", async () => {
   // Wide enough to show every column.
   await page.viewport(1024, 768);

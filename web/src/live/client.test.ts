@@ -59,6 +59,30 @@ describe("Client", { concurrent: true }, () => {
     ]);
   });
 
+  test("keeps the last value to start from when subscribing again", ({ expect }) => {
+    const { connection, client } = connect();
+    const unsubscribe = client.subscribe("a", vi.fn());
+    connection.receive({ type: "sync", key: "a", value: 1 });
+    unsubscribe();
+    expect(client.value("a")).toBe(1);
+    client.subscribe("a", vi.fn());
+    expect(client.value("a")).toBe(1);
+    connection.receive({ type: "sync", key: "a", value: 2 });
+    expect(client.value("a")).toBe(2);
+  });
+
+  test("keeps only the values most recently unsubscribed from", ({ expect }) => {
+    const { connection, client } = connect();
+    for (let key = 0; key <= 100; key++) {
+      const unsubscribe = client.subscribe(`${key}`, vi.fn());
+      connection.receive({ type: "sync", key: `${key}`, value: key });
+      unsubscribe();
+    }
+    expect(client.value("0")).toBeUndefined();
+    expect(client.value("1")).toBe(1);
+    expect(client.value("100")).toBe(100);
+  });
+
   test("notifies listeners of a synced value", ({ expect }) => {
     const { connection, client } = connect();
     const listener = vi.fn<() => void>();

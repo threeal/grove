@@ -3,8 +3,8 @@ import Description from "./Description.tsx";
 import styles from "./Loading.module.css";
 
 /**
- * Renders a loading message, which stays hidden at first so that it doesn't flash when loading is
- * quick.
+ * Renders a loading message, which stays hidden and takes no space at first so that it doesn't
+ * flash when loading is quick.
  *
  * @returns The loading message.
  */
