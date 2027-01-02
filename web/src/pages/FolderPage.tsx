@@ -7,9 +7,13 @@ import Description from "../components/Description.tsx";
 import EntryTable from "../components/EntryTable.tsx";
 import FolderStatus from "../components/FolderStatus.tsx";
 import ImageView, { OpenedStateSchema } from "../components/ImageView.tsx";
+import Switch from "../components/Switch.tsx";
 import { type Folder, folderKey, FolderSchema } from "../files/folder.ts";
+import { useShowHidden, visibleEntries } from "../files/hidden.ts";
 import { useFolderScroll } from "../files/scroll.ts";
 import { useConnected, useSynced } from "../live/index.ts";
+
+import styles from "./FolderPage.module.css";
 
 /**
  * Renders the folder at the path in the page's URL, following its changes, or if the URL is an
@@ -54,25 +58,32 @@ export default function FolderPage() {
     });
   };
 
+  const [showHidden, setShowHidden] = useShowHidden();
+
   return (
     <>
-      <Breadcrumbs path={shown?.path ?? path} />
-      {folder === undefined && <FolderStatus folder={folder} />}
+      <header className={styles.header}>
+        <Breadcrumbs path={shown?.path ?? path} />
+        <Switch label="Show hidden files" checked={showHidden} onChange={setShowHidden} />
+      </header>
+      {folder === undefined && <FolderStatus folder={folder} showHidden={showHidden} />}
       {shown && (
         <>
           {!connected && (
             <Description>The server can&apos;t be reached, so this may be outdated.</Description>
           )}
-          <FolderStatus folder={shown.folder} />
-          {"entries" in shown.folder && shown.folder.entries.length > 0 && (
-            <EntryTable
-              key={shown.path}
-              folder={shown.path}
-              entries={shown.folder.entries}
-              expanded={expanded}
-              onToggle={toggle}
-            />
-          )}
+          <FolderStatus folder={shown.folder} showHidden={showHidden} />
+          {"entries" in shown.folder &&
+            visibleEntries(shown.folder.entries, showHidden).length > 0 && (
+              <EntryTable
+                key={shown.path}
+                folder={shown.path}
+                entries={shown.folder.entries}
+                expanded={expanded}
+                onToggle={toggle}
+                showHidden={showHidden}
+              />
+            )}
           {image !== undefined && images !== undefined && "entries" in images && (
             <ImageView folder={imageFolder} entries={images.entries} name={image} />
           )}
