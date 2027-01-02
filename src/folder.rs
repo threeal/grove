@@ -1,6 +1,6 @@
 //! The synced listing of a folder, which follows the folder's changes.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -74,10 +74,7 @@ impl WatchedFolder {
                 // Watches the folder before listing it, so that no change in
                 // between is missed, and watches it anew each time, since it
                 // may have been replaced by another folder.
-                let changes = root
-                    .resolve(&path)
-                    .ok()
-                    .and_then(|path| Changes::watch(&path));
+                let changes = Changes::watch(&root, &path);
                 let listing = root
                     .list(&path)
                     .map_or_else(|error| Listing::Error(error.into()), Listing::Entries);
@@ -113,19 +110,47 @@ struct Changes {
 }
 
 impl Changes {
-    /// Starts watching the folder at `path`, without the folders in it, or
-    /// returns `None` if it can't be watched.
-    fn watch(path: &Path) -> Option<Self> {
+    /// Starts watching the folder at `path` in `root`, without the folders in
+    /// it, or returns `None` if it can't be watched.
+    ///
+    /// The folders above it are watched too, but only for changes of the
+    /// entries that lead to it, such as one being renamed.
+    fn watch(root: &Root, path: &Path) -> Option<Self> {
+        let folder = root.resolve(path).ok()?;
+        // Each step is an entry of a folder that's already resolved, so a step
+        // that's a symlink is followed as the symlink itself.
+        let steps: Vec<PathBuf> = path
+            .ancestors()
+            .filter_map(|step| Some(root.resolve(step.parent()?).ok()?.join(step.file_name()?)))
+            .collect();
+        let parents: Vec<PathBuf> = steps
+            .iter()
+            .filter_map(|step| step.parent().map(Path::to_owned))
+            .collect();
+
         let (sender, receiver) = mpsc::channel(1);
+        let listed = folder.clone();
         let handler = move |event: notify::Result<Event>| {
-            // Reading a folder, such as to list it, doesn't change it.
-            if !event.is_ok_and(|event| event.kind.is_access()) {
+            let is_change = event.map_or(true, |event| {
+                // Reading a folder, such as to list it, doesn't change it.
+                !event.kind.is_access()
+                    && (event.need_rescan()
+                        || event
+                            .paths
+                            .iter()
+                            .any(|path| path.starts_with(&listed) || steps.contains(path)))
+            });
+            if is_change {
                 // A full channel already tells that the folder has changed.
                 sender.try_send(()).ok();
             }
         };
         let mut watcher = notify::recommended_watcher(handler).ok()?;
-        watcher.watch(path, RecursiveMode::NonRecursive).ok()?;
+        watcher.watch(&folder, RecursiveMode::NonRecursive).ok()?;
+        for parent in parents {
+            // The folder itself can still be followed without it.
+            watcher.watch(&parent, RecursiveMode::NonRecursive).ok();
+        }
         Some(Self {
             _watcher: watcher,
             receiver,
@@ -137,6 +162,7 @@ impl Changes {
 mod tests {
     use super::*;
     use std::fs;
+    use std::os::unix::fs::symlink;
 
     use futures_util::{FutureExt, StreamExt};
     use serde_json::json;
@@ -182,6 +208,29 @@ mod tests {
         assert_eq!(updates.next().await, Some(json!({"entries": []})));
         fs::remove_dir(served.path().join("a")).unwrap();
         assert_eq!(updates.next().await.as_ref(), Some(&missing));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn follow_folders_above_being_moved() {
+        let (served, mut updates) = watch("a/b/c");
+        fs::create_dir_all(served.path().join("a/b/c")).unwrap();
+        assert_eq!(updates.next().await, Some(json!({"entries": []})));
+        fs::rename(served.path().join("a"), served.path().join("moved")).unwrap();
+        assert_eq!(updates.next().await, Some(json!({"error": "missing"})));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn follow_symlink_above_being_replaced() {
+        let (served, mut updates) = watch("link/a");
+        for target in ["old", "new"] {
+            fs::create_dir_all(served.path().join(target).join("a")).unwrap();
+            fs::write(served.path().join(target).join("a").join(target), "").unwrap();
+        }
+        symlink("old", served.path().join("link")).unwrap();
+        assert_eq!(next_names(&mut updates, 1).await, ["old"]);
+        symlink("new", served.path().join("link.tmp")).unwrap();
+        fs::rename(served.path().join("link.tmp"), served.path().join("link")).unwrap();
+        assert_eq!(next_names(&mut updates, 1).await, ["new"]);
     }
 
     #[tokio::test]
