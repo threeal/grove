@@ -1,52 +1,71 @@
 .view {
-  box-sizing: border-box;
+  --margin: 2rem;
+
   border: none;
-  background-color: rgba(0, 0, 0, 0.92);
-  padding: 1rem;
-  width: 100vw;
-  max-width: none;
-  height: 100vh;
-  max-height: none;
+  border-radius: 12px;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
+  background-color: #303030;
+  padding: 0;
+  min-width: min(26rem, 100vw - 2 * var(--margin));
+  max-width: calc(100vw - 2 * var(--margin));
+  max-height: calc(100dvh - 2 * var(--margin));
+  overflow: hidden;
   color: rgba(255, 255, 255, 0.87);
 }
-.view[open] {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
+.view:focus {
+  outline: none;
+}
+.view::backdrop {
+  background-color: rgba(0, 0, 0, 0.4);
 }
 .view a {
   color: inherit;
+}
+.popup {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0.75rem;
 }
 .header {
   display: flex;
   align-items: center;
   gap: 1rem;
 }
-.header button {
-  background-color: #1a1a1a;
-  color: inherit;
-}
 .name {
   flex: 1;
+  /* Lets the image decide the popup's width instead of a long name. */
+  width: 0;
+  overflow: hidden;
   font-weight: 600;
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .content {
   display: flex;
-  flex: 1;
+  align-self: center;
   justify-content: center;
   align-items: center;
-  min-height: 0;
+  max-width: 100%;
+  min-height: 8rem;
+  overflow: hidden;
 }
 .image {
+  border-radius: 4px;
   max-width: 100%;
-  max-height: 100%;
+  /* Leaves room for the header and the space around it. */
+  max-height: calc(100dvh - 2 * var(--margin) - 5.5rem);
 }
-.navigation {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  min-height: 1.5em;
+@media (max-width: 600px) {
+  .view {
+    --margin: 0.5rem;
+
+    width: 100%;
+  }
 }
-.navigation > :last-child {
-  justify-self: end;
+@media (prefers-color-scheme: light) {
+  .view {
+    background-color: #ffffff;
+    color: #213547;
+  }
 }
