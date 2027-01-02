@@ -1,5 +1,8 @@
 import type { ClientMessage, ServerMessage } from "./protocol.ts";
 
+/** How many values to keep after their synced objects are unsubscribed from. */
+const MAX_KEPT_VALUES = 100;
+
 /** A way for a client to send messages to the server. */
 export interface Transport {
   /** Sends a message to the server, only called while the connection is open. */
@@ -56,11 +59,15 @@ interface Subscription {
  * reject with the code `"disconnected"` instead of being retried, since the server may already have
  * run them. Subscriptions are sent again on every reopen, keeping their last value in the
  * meantime.
+ *
+ * The last values of the synced objects most recently unsubscribed from are kept, so that
+ * subscribing to one again has a value to start from until its current one arrives.
  */
 export class Client {
   readonly #transport: Transport;
   readonly #calls = new Map<number, PendingCall>();
   readonly #subscriptions = new Map<string, Subscription>();
+  readonly #keptValues = new Map<string, unknown>();
   readonly #connectionListeners = new Set<() => void>();
   #connected = false;
   #nextCallId = 0;
@@ -133,13 +140,15 @@ export class Client {
       subscription.listeners.delete(listener);
       if (subscription.listeners.size === 0) {
         this.#subscriptions.delete(key);
+        this.#keepValue(key, subscription.value);
         this.#send({ type: "unsubscribe", key });
       }
     };
   }
 
   /**
-   * Returns the latest whole value of a subscribed synced object.
+   * Returns the latest whole value of a synced object, which may be outdated if the object isn't
+   * subscribed to.
    *
    * @param key - The synced object's key.
    * @returns The latest value, or `undefined` if none has arrived yet.
@@ -148,14 +157,25 @@ export class Client {
   value(key: string): unknown {
     const subscription = this.#subscriptions.get(key);
     if (subscription?.error) throw subscription.error;
-    return subscription?.value;
+    return subscription ? subscription.value : this.#keptValues.get(key);
   }
 
   #addSubscription(key: string): Subscription {
-    const subscription = { listeners: new Set<() => void>() };
+    const subscription = { listeners: new Set<() => void>(), value: this.#keptValues.get(key) };
     this.#subscriptions.set(key, subscription);
+    this.#keptValues.delete(key);
     this.#send({ type: "subscribe", key });
     return subscription;
+  }
+
+  #keepValue(key: string, value: unknown): void {
+    if (value === undefined) return;
+    this.#keptValues.set(key, value);
+    // A map iterates in insertion order, so the first key is the oldest.
+    const [oldest] = this.#keptValues.keys();
+    if (this.#keptValues.size > MAX_KEPT_VALUES && oldest !== undefined) {
+      this.#keptValues.delete(oldest);
+    }
   }
 
   #send(message: ClientMessage): void {

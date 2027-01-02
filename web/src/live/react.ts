@@ -26,7 +26,8 @@ export function useClient(): Client {
  *
  * @param key - The synced object's key.
  * @param schema - The schema the value must match.
- * @returns The latest value, or `undefined` until the first one arrives.
+ * @returns The latest value, starting from the one last seen if the object was subscribed to
+ *   before, or `undefined` until the first one arrives.
  * @throws If the value doesn't match `schema`.
  */
 export function useSynced<TSchema extends v.GenericSchema>(

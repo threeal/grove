@@ -1,9 +1,11 @@
 .loading {
   animation: appear 0.01s 0.5s backwards;
+  overflow: hidden;
 }
 
 @keyframes appear {
   from {
     visibility: hidden;
+    height: 0;
   }
 }

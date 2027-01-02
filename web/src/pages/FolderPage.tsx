@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useMatch } from "react-router";
 
 import Breadcrumbs from "../components/Breadcrumbs.tsx";
@@ -6,6 +7,7 @@ import EntryTable from "../components/EntryTable.tsx";
 import ImageView from "../components/ImageView.tsx";
 import Loading from "../components/Loading.tsx";
 import { type Folder, folderKey, FolderSchema } from "../files/folder.ts";
+import { useFolderScroll } from "../files/scroll.ts";
 import { useConnected, useSynced } from "../live/index.ts";
 
 const ERROR_DESCRIPTIONS = {
@@ -18,6 +20,8 @@ const ERROR_DESCRIPTIONS = {
  * Renders the folder at the path in the page's URL, following its changes, with one of its images
  * shown in full if the URL is the image's.
  *
+ * While the folder is loading, the one shown before it stays.
+ *
  * @returns The folder page content.
  */
 export default function FolderPage() {
@@ -27,18 +31,25 @@ export default function FolderPage() {
   const path = (image === undefined ? browsed : viewed.slice(0, -1)).join("/");
   const folder = useSynced(folderKey(path), FolderSchema);
   const connected = useConnected();
+
+  const [lastShown, setLastShown] = useState<{ path: string; folder: Folder }>();
+  if (folder !== undefined && (lastShown?.path !== path || lastShown.folder !== folder)) {
+    setLastShown({ path, folder });
+  }
+  const shown = folder === undefined ? lastShown : { path, folder };
+  useFolderScroll(shown?.path);
+
   return (
     <>
-      <Breadcrumbs path={path} />
-      {folder === undefined ? (
-        <Loading />
-      ) : (
+      <Breadcrumbs path={shown?.path ?? path} />
+      {folder === undefined && <Loading />}
+      {shown && (
         <>
           {!connected && (
             <Description>The server can&apos;t be reached, so this may be outdated.</Description>
           )}
-          <FolderContent path={path} folder={folder} />
-          {image !== undefined && "entries" in folder && (
+          <FolderContent path={shown.path} folder={shown.folder} />
+          {image !== undefined && folder !== undefined && "entries" in folder && (
             <ImageView folder={path} entries={folder.entries} name={image} />
           )}
         </>
