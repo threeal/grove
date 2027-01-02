@@ -1,11 +1,14 @@
 //! The synced listing of a folder, which follows the folder's changes.
 
+use std::collections::HashSet;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::stream;
-use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher};
+use notify::event::ModifyKind;
+use notify::{Event, EventKind, PathOp, RecommendedWatcher, RecursiveMode, Watcher};
 use serde::Serialize;
 use serde_json::Value;
 use tokio::sync::mpsc;
@@ -110,46 +113,30 @@ struct Changes {
 }
 
 impl Changes {
-    /// Starts watching the folder at `path` in `root`, without the folders in
-    /// it, or returns `None` if it can't be watched.
-    ///
-    /// The folders above it are watched too, but only for changes of the
-    /// entries that lead to it, such as one being renamed.
+    /// Starts watching the folder at `path` in `root`, or returns `None` if it
+    /// can't be watched.
     fn watch(root: &Root, path: &Path) -> Option<Self> {
-        let folder = root.resolve(path).ok()?;
-        // Each step is an entry of a folder that's already resolved, so a step
-        // that's a symlink is followed as the symlink itself.
-        let steps: Vec<PathBuf> = path
-            .ancestors()
-            .filter_map(|step| Some(root.resolve(step.parent()?).ok()?.join(step.file_name()?)))
-            .collect();
-        let parents: Vec<PathBuf> = steps
-            .iter()
-            .filter_map(|step| step.parent().map(Path::to_owned))
-            .collect();
+        let surroundings = Surroundings::find(root, path)?;
+        let folder = surroundings.folder.clone();
+        let others = surroundings.others();
 
         let (sender, receiver) = mpsc::channel(1);
-        let listed = folder.clone();
         let handler = move |event: notify::Result<Event>| {
-            let is_change = event.map_or(true, |event| {
-                // Reading a folder, such as to list it, doesn't change it.
-                !event.kind.is_access()
-                    && (event.need_rescan()
-                        || event
-                            .paths
-                            .iter()
-                            .any(|path| path.starts_with(&listed) || steps.contains(path)))
-            });
-            if is_change {
+            if event.map_or(true, |event| surroundings.are_changed_by(&event)) {
                 // A full channel already tells that the folder has changed.
                 sender.try_send(()).ok();
             }
         };
         let mut watcher = notify::recommended_watcher(handler).ok()?;
         watcher.watch(&folder, RecursiveMode::NonRecursive).ok()?;
-        for parent in parents {
-            // The folder itself can still be followed without it.
-            watcher.watch(&parent, RecursiveMode::NonRecursive).ok();
+        // Watched in one batch, since macOS restarts the watcher for each. The
+        // folder itself can still be followed without the ones that fail.
+        let mut others: Vec<_> = others
+            .into_iter()
+            .map(PathOp::watch_non_recursive)
+            .collect();
+        while let Err(error) = watcher.update_paths(others) {
+            others = error.remaining;
         }
         Some(Self {
             _watcher: watcher,
@@ -158,13 +145,84 @@ impl Changes {
     }
 }
 
+/// A folder along with what's around it that its listing depends on, all as
+/// actual paths.
+struct Surroundings {
+    /// The folder itself.
+    folder: PathBuf,
+    /// The entries of the folders above that lead to the folder, such as one
+    /// that makes it missing when renamed.
+    steps: Vec<PathBuf>,
+    /// The folders in the folder, whose modification times change along with
+    /// which entries they have.
+    folders: HashSet<PathBuf>,
+}
+
+impl Surroundings {
+    /// Finds the surroundings of the folder at `path` in `root`, or returns
+    /// `None` if there's no such folder.
+    fn find(root: &Root, path: &Path) -> Option<Self> {
+        let folder = root.resolve(path).ok()?;
+        // Each step is an entry of a folder that's already resolved, so a step
+        // that's a symlink is followed as the symlink itself.
+        let steps = path
+            .ancestors()
+            .filter_map(|step| Some(root.resolve(step.parent()?).ok()?.join(step.file_name()?)))
+            .collect();
+        let folders = fs::read_dir(&folder)
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| root.resolve(&entry.ok()?.path()).ok())
+            .filter(|path| path.is_dir())
+            .collect();
+        Some(Self {
+            folder,
+            steps,
+            folders,
+        })
+    }
+
+    /// Returns the folders to watch other than the folder itself.
+    fn others(&self) -> Vec<PathBuf> {
+        let parents = self.steps.iter().filter_map(|step| step.parent());
+        parents
+            .map(Path::to_owned)
+            .chain(self.folders.iter().cloned())
+            .collect()
+    }
+
+    /// Returns whether `event`, which comes from one of the watched folders,
+    /// may change the listing of the folder.
+    fn are_changed_by(&self, event: &Event) -> bool {
+        // Reading a folder, such as to list it, doesn't change it.
+        if event.kind.is_access() {
+            return false;
+        }
+        let changes_entries = matches!(
+            event.kind,
+            EventKind::Create(_) | EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_))
+        );
+        let is_related = |path: &PathBuf| {
+            let parent = path.parent().unwrap_or(path);
+            *path == self.folder
+                || parent == self.folder
+                || self.steps.contains(path)
+                || (changes_entries && self.folders.contains(parent))
+        };
+        event.need_rescan() || event.paths.iter().any(is_related)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::fs;
+    use std::os::unix::fs::PermissionsExt;
     use std::os::unix::fs::symlink;
+    use std::time::SystemTime;
 
     use futures_util::{FutureExt, StreamExt};
+    use notify::event::CreateKind;
     use serde_json::json;
     use tempfile::{TempDir, tempdir};
 
@@ -231,6 +289,48 @@ mod tests {
         symlink("new", served.path().join("link.tmp")).unwrap();
         fs::rename(served.path().join("link.tmp"), served.path().join("link")).unwrap();
         assert_eq!(next_names(&mut updates, 1).await, ["new"]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn follow_modification_times_of_folders() {
+        let (served, mut updates) = watch("");
+        for name in ["a", "locked"] {
+            let path = served.path().join(name);
+            fs::create_dir(&path).unwrap();
+            let folder = fs::File::open(&path).unwrap();
+            folder.set_modified(SystemTime::UNIX_EPOCH).unwrap();
+        }
+        let locked = fs::Permissions::from_mode(0o000);
+        fs::set_permissions(served.path().join("locked"), locked).unwrap();
+        let listing = updates.next().await.unwrap();
+        assert_eq!(listing["entries"][0]["modified"], 0);
+        fs::write(served.path().join("a/b.txt"), "").unwrap();
+        let listing = updates.next().await.unwrap();
+        assert_ne!(listing["entries"][0]["modified"], 0);
+        assert_eq!(listing["entries"][1]["modified"], 0);
+    }
+
+    #[test]
+    fn ignore_unrelated_changes() {
+        let (served, _) = watch("");
+        fs::create_dir_all(served.path().join("a/b/c")).unwrap();
+        let root = Root::open(served.path()).unwrap();
+        let surroundings = Surroundings::find(&root, Path::new("a/b")).unwrap();
+        let created = EventKind::Create(CreateKind::Any);
+        let written = EventKind::Modify(ModifyKind::Any);
+        for (kind, path, expected) in [
+            (written, "a/b", true),
+            (written, "a/b/d.txt", true),
+            (created, "a/b/c/d.txt", true),
+            (written, "a/b/c/d.txt", false),
+            (written, "a", true),
+            (created, "a/d.txt", false),
+            (created, "d.txt", false),
+        ] {
+            let path = root.resolve(Path::new("")).unwrap().join(path);
+            let event = Event::new(kind).add_path(path.clone());
+            assert_eq!(surroundings.are_changed_by(&event), expected, "{path:?}");
+        }
     }
 
     #[tokio::test]
