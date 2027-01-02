@@ -5,6 +5,7 @@ use serde_json::Value;
 use crate::files::Root;
 use crate::folder::listing_updates;
 use crate::live::{Error, Service, Updates};
+use crate::watcher::Watcher;
 
 /// The app's service, which has no calls yet.
 ///
@@ -13,12 +14,17 @@ use crate::live::{Error, Service, Updates};
 pub struct App {
     /// The served folder.
     root: Root,
+    /// Watches the folders whose listings are synced.
+    watcher: Watcher,
 }
 
 impl App {
     /// Creates the service of an app that serves `root`.
-    pub const fn new(root: Root) -> Self {
-        Self { root }
+    pub fn new(root: Root) -> Self {
+        Self {
+            root,
+            watcher: Watcher::default(),
+        }
     }
 }
 
@@ -36,7 +42,7 @@ impl Service for App {
 
     fn subscribe(&self, key: &str) -> Option<Updates> {
         key.strip_prefix("folder:")
-            .map(|path| listing_updates(self.root.clone(), path))
+            .map(|path| listing_updates(self.watcher.clone(), self.root.clone(), path))
     }
 }
 
