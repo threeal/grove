@@ -32,8 +32,10 @@ async fn serve_file(
     let response = ServeFile::new(file).try_call(request).await?;
     let headers = [
         // Files such as HTML and SVG can run scripts when opened directly,
-        // which must not act as the app itself.
-        (header::CONTENT_SECURITY_POLICY, "sandbox"),
+        // which must not act as the app itself. They keep their origin, which is
+        // harmless without scripts, so that they can load the files next to
+        // them, such as a page's styles.
+        (header::CONTENT_SECURITY_POLICY, "sandbox allow-same-origin"),
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
         // Files can change at any time, so a cached one must be checked first.
         (header::CACHE_CONTROL, "no-cache"),
@@ -309,7 +311,10 @@ mod tests {
         let headers = response.headers();
         assert_eq!(headers[header::CONTENT_TYPE], "image/svg+xml");
         assert_eq!(headers[header::CONTENT_LENGTH], "6");
-        assert_eq!(headers[header::CONTENT_SECURITY_POLICY], "sandbox");
+        assert_eq!(
+            headers[header::CONTENT_SECURITY_POLICY],
+            "sandbox allow-same-origin"
+        );
         assert_eq!(headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
         assert_eq!(headers[header::CACHE_CONTROL], "no-cache");
         assert_eq!(read_body(response).await, b"<svg/>");
