@@ -1,16 +1,16 @@
 .view {
   --margin: 2rem;
 
-  border: none;
+  border: 1px solid var(--border);
   border-radius: 12px;
   box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
-  background-color: #303030;
+  background-color: var(--surface);
   padding: 0;
   min-width: min(26rem, 100vw - 2 * var(--margin));
   max-width: calc(100vw - 2 * var(--margin));
   max-height: calc(100dvh - 2 * var(--margin));
   overflow: hidden;
-  color: rgba(255, 255, 255, 0.87);
+  color: var(--text);
 }
 .view:focus {
   outline: none;
@@ -19,7 +19,11 @@
   background-color: rgba(0, 0, 0, 0.4);
 }
 .view a {
-  color: inherit;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.view a:hover {
+  color: var(--text);
 }
 .popup {
   display: flex;
@@ -61,11 +65,5 @@
     --margin: 0.5rem;
 
     width: 100%;
-  }
-}
-@media (prefers-color-scheme: light) {
-  .view {
-    background-color: #ffffff;
-    color: #213547;
   }
 }

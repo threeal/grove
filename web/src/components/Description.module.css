@@ -1,3 +1,5 @@
 .description {
-  margin: 0 0 1em;
+  margin: 0 0 1rem;
+  padding: 0 0.75rem;
+  color: var(--muted);
 }
