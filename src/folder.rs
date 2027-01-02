@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use futures_util::stream;
 use notify::event::ModifyKind;
-use notify::{Event, EventKind, PathOp, RecommendedWatcher, RecursiveMode, Watcher};
+use notify::{Event, EventKind};
 use serde::Serialize;
 use serde_json::Value;
 use tokio::sync::mpsc;
@@ -16,6 +16,7 @@ use tokio::time::sleep;
 
 use crate::files::{Entry, Error, Root, run_blocking};
 use crate::live::Updates;
+use crate::watcher::{Subscription, Watcher};
 
 /// How long to wait after a change before listing the folder again, so that
 /// changes that come together are synced together.
@@ -36,9 +37,10 @@ enum Listing {
 }
 
 /// Returns the updates of the listing of the folder at `path` in `root`,
-/// starting from its current listing.
-pub fn listing_updates(root: Root, path: &str) -> Updates {
+/// starting from its current listing and following its changes with `watcher`.
+pub fn listing_updates(watcher: Watcher, root: Root, path: &str) -> Updates {
     let folder = WatchedFolder {
+        watcher,
         root,
         path: Path::new(path).into(),
         changes: None,
@@ -52,6 +54,8 @@ pub fn listing_updates(root: Root, path: &str) -> Updates {
 
 /// A folder whose listing is synced.
 struct WatchedFolder {
+    /// Watches the folder.
+    watcher: Watcher,
     /// The served folder that the folder is in.
     root: Root,
     /// The folder's path, relative to the served folder.
@@ -71,13 +75,14 @@ impl WatchedFolder {
             if self.last.is_some() {
                 self.wait_for_change().await;
             }
+            let watcher = self.watcher.clone();
             let root = self.root.clone();
             let path = Arc::clone(&self.path);
             let (changes, listing) = run_blocking(move || {
                 // Watches the folder before listing it, so that no change in
                 // between is missed, and watches it anew each time, since it
                 // may have been replaced by another folder.
-                let changes = Changes::watch(&root, &path);
+                let changes = Changes::watch(&watcher, &root, &path);
                 let listing = root
                     .list(&path)
                     .map_or_else(|error| Listing::Error(error.into()), Listing::Entries);
@@ -106,40 +111,28 @@ impl WatchedFolder {
 
 /// The changes of a watched folder.
 struct Changes {
-    /// Watches the folder for as long as it's held.
-    _watcher: RecommendedWatcher,
+    /// Keeps the folder watched.
+    _subscription: Subscription,
     /// Receives a message once the folder has changed.
     receiver: mpsc::Receiver<()>,
 }
 
 impl Changes {
-    /// Starts watching the folder at `path` in `root`, or returns `None` if it
-    /// can't be watched.
-    fn watch(root: &Root, path: &Path) -> Option<Self> {
+    /// Starts watching the folder at `path` in `root` with `watcher`, or
+    /// returns `None` if it can't be watched.
+    fn watch(watcher: &Watcher, root: &Root, path: &Path) -> Option<Self> {
         let surroundings = Surroundings::find(root, path)?;
         let folder = surroundings.folder.clone();
         let others = surroundings.others();
-
         let (sender, receiver) = mpsc::channel(1);
-        let handler = move |event: notify::Result<Event>| {
-            if event.map_or(true, |event| surroundings.are_changed_by(&event)) {
+        let subscription = watcher.watch(&folder, others, move |event| {
+            if surroundings.are_changed_by(event) {
                 // A full channel already tells that the folder has changed.
                 sender.try_send(()).ok();
             }
-        };
-        let mut watcher = notify::recommended_watcher(handler).ok()?;
-        watcher.watch(&folder, RecursiveMode::NonRecursive).ok()?;
-        // Watched in one batch, since macOS restarts the watcher for each. The
-        // folder itself can still be followed without the ones that fail.
-        let mut others: Vec<_> = others
-            .into_iter()
-            .map(PathOp::watch_non_recursive)
-            .collect();
-        while let Err(error) = watcher.update_paths(others) {
-            others = error.remaining;
-        }
+        })?;
         Some(Self {
-            _watcher: watcher,
+            _subscription: subscription,
             receiver,
         })
     }
@@ -183,7 +176,7 @@ impl Surroundings {
     }
 
     /// Returns the folders to watch other than the folder itself.
-    fn others(&self) -> Vec<PathBuf> {
+    fn others(&self) -> HashSet<PathBuf> {
         let parents = self.steps.iter().filter_map(|step| step.parent());
         parents
             .map(Path::to_owned)
@@ -228,7 +221,7 @@ mod tests {
 
     fn watch(path: &str) -> (TempDir, Updates) {
         let served = tempdir().unwrap();
-        let updates = listing_updates(Root::open(served.path()).unwrap(), path);
+        let updates = listing_updates(Watcher::default(), Root::open(served.path()).unwrap(), path);
         (served, updates)
     }
 

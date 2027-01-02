@@ -8,6 +8,7 @@ mod hosts;
 mod live;
 mod protection;
 mod urls;
+mod watcher;
 
 use std::io;
 use std::path::Path;
