@@ -82,5 +82,5 @@ function splitPath(path = ""): string[] {
 function FolderContent({ path, folder }: { path: string; folder: Folder }) {
   if ("error" in folder) return <Description>{ERROR_DESCRIPTIONS[folder.error]}</Description>;
   if (folder.entries.length === 0) return <Description>This folder is empty.</Description>;
-  return <EntryTable folder={path} entries={folder.entries} />;
+  return <EntryTable key={path} folder={path} entries={folder.entries} />;
 }

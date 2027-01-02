@@ -100,7 +100,7 @@ test("a folder opened while disconnected shows once the server is back", async (
 test("files link to their contents and show their details", async () => {
   // Wide enough to show every column.
   await page.viewport(1024, 768);
-  const modified = new Date(2027, 0, 2).getTime();
+  const modified = new Date(2020, 0, 2).getTime();
   const { screen, sync } = await renderPage("/browse/a/");
   await sync("a", {
     entries: [
@@ -112,7 +112,7 @@ test("files link to their contents and show their details", async () => {
   await expect.element(link).toHaveAttribute("href", "/api/files/a/notes%201.md");
   await expect.element(link).toHaveAttribute("target", "_blank");
   await expect.element(screen.getByText("1.5 kB")).toBeVisible();
-  await expect.element(screen.getByText(/2027/)).toBeVisible();
+  await expect.element(screen.getByText(/2020/)).toBeVisible();
   await expect.element(screen.getByText(/socket/)).toBeVisible();
   await expect.element(screen.getByRole("link", { name: "socket" })).not.toBeInTheDocument();
 });

@@ -1,45 +1,106 @@
 .table {
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
   width: 100%;
 }
 .table th,
 .table td {
-  border-bottom: 1px solid rgba(128, 128, 128, 0.25);
-  padding: 0.4em 0.75em;
+  padding: 0 0.75rem;
   text-align: left;
+}
+.table th {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 0.5rem;
+  color: var(--muted);
+  font-weight: 500;
+  font-size: 0.875rem;
 }
 .table th:not(:first-child),
 .table td:not(:first-child) {
   width: 1%;
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .table th:nth-child(2),
 .table td:nth-child(2) {
   text-align: right;
 }
-.table tbody tr:hover {
-  background-color: rgba(128, 128, 128, 0.12);
+.table td {
+  transition: background-color 0.1s;
+}
+.table td:first-child {
+  border-radius: 8px 0 0 8px;
+}
+.table td:last-child {
+  border-radius: 0 8px 8px 0;
+}
+.table tbody::before {
+  display: block;
+  height: 0.5rem;
+  content: "";
+}
+.table tbody tr:hover td {
+  background-color: var(--hover);
 }
 .name {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  border-radius: 6px;
+  padding: 0.5rem 0;
   color: inherit;
   text-decoration: none;
   overflow-wrap: anywhere;
 }
-a.name:hover {
-  text-decoration: underline;
+.name:focus-visible {
+  outline: 2px solid var(--accent);
 }
 span.name {
-  opacity: 0.5;
+  color: var(--muted);
 }
-.icon {
-  display: inline-block;
-  margin-right: 0.5em;
+
+.none {
+  animation: none;
+}
+.added {
+  animation: appear 0.25s ease-out;
+}
+.removed {
+  animation: appear 0.2s ease-in reverse forwards;
+}
+.changed td:not(:first-child) {
+  animation: highlight 1.5s ease-out;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes highlight {
+  from {
+    color: var(--accent);
+  }
 }
 
 @media (max-width: 600px) {
   .table th:nth-child(3),
   .table td:nth-child(3) {
     display: none;
+  }
+  .table td:nth-child(2) {
+    border-radius: 0 8px 8px 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .table td {
+    transition: none;
+  }
+  .table tr,
+  .table tr td:not(:first-child) {
+    /* Not removed, since a removed entry's row stays until its animation ends. */
+    animation-duration: 1ms;
   }
 }

@@ -1,20 +1,25 @@
 .list {
   display: flex;
   flex-wrap: wrap;
-  margin: 0 0 1em;
-  padding: 0;
+  margin: 0 0 1.25rem;
+  padding: 0 0.75rem;
+  font-size: 1.125rem;
   list-style: none;
 }
 .item {
   overflow-wrap: anywhere;
 }
 .item:not(:last-child)::after {
-  opacity: 0.5;
   margin: 0 0.5em;
+  color: var(--border);
   content: "/";
 }
 .item a {
-  color: inherit;
+  color: var(--muted);
+  text-decoration: none;
+}
+.item a:hover {
+  color: var(--text);
 }
 .item [aria-current] {
   font-weight: 600;
