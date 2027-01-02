@@ -117,6 +117,29 @@ test("files link to their contents and show their details", async () => {
   await expect.element(screen.getByRole("link", { name: "socket" })).not.toBeInTheDocument();
 });
 
+test("an added entry disappears once it's removed", async () => {
+  const entry = { kind: "file", size: 1, modified: null } as const;
+  const { screen, sync } = await renderPage("/");
+  await sync("", { entries: [{ ...entry, name: "a" }] });
+  await expect.element(screen.getByRole("link", { name: "a" })).toBeVisible();
+  await sync("", {
+    entries: [
+      { ...entry, name: "a" },
+      { ...entry, name: "b" },
+    ],
+  });
+  const added = screen.getByRole("link", { name: "b" });
+  await expect.element(added).toBeVisible();
+  const row = added.element().closest("tr");
+  // Its animation for being added has to be over, including the event that tells so.
+  await Promise.all(row?.getAnimations().map((animation) => animation.finished) ?? []);
+  await new Promise((resolve) => {
+    setTimeout(resolve, 50);
+  });
+  await sync("", { entries: [{ ...entry, name: "a" }] });
+  await expect.poll(() => row?.isConnected).toBe(false);
+});
+
 test("the listing follows the folder's changes", async () => {
   const entry = { kind: "file", size: 1, modified: null } as const;
   const { screen, connection, sync } = await renderPage("/browse/a");
