@@ -6,6 +6,7 @@ mod files;
 mod folder;
 mod hosts;
 mod live;
+mod protection;
 mod urls;
 
 use std::io;
@@ -44,7 +45,8 @@ const INDEX: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/web/index.html"))
 /// image.
 ///
 /// Every request is refused with 403 unless it's sent to `localhost`, an IP
-/// address, or one of the names in `allowed_hosts`.
+/// address, or one of the names in `allowed_hosts`. Every response tells
+/// browsers to refuse its use by pages of other origins.
 ///
 /// # Errors
 ///
@@ -60,7 +62,8 @@ pub fn router(folder: &Path, allowed_hosts: &[String]) -> io::Result<Router> {
         ))
         .merge(files::router(root));
     let router = Router::new().nest("/api", api).fallback_service(get(serve));
-    Ok(hosts::refuse_unknown(router, allowed_hosts))
+    let router = hosts::refuse_unknown(router, allowed_hosts);
+    Ok(protection::refuse_other_origins(router))
 }
 
 /// Serves the embedded file at the request's path, or if there's none,
@@ -155,6 +158,20 @@ mod tests {
                 .unwrap();
             let response = app().oneshot(request).await.unwrap();
             assert_eq!(response.status(), StatusCode::FORBIDDEN, "{uri}");
+        }
+    }
+
+    #[tokio::test]
+    async fn refuse_use_by_other_origins() {
+        for uri in ["/", "/api/files/react.svg", "/api/files/nope.svg"] {
+            let request = Request::builder()
+                .uri(uri)
+                .header(header::HOST, "localhost")
+                .body(Body::empty())
+                .unwrap();
+            let response = app().oneshot(request).await.unwrap();
+            let policy = &response.headers()["cross-origin-resource-policy"];
+            assert_eq!(policy, "same-origin", "{uri}");
         }
     }
 
