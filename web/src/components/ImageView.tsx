@@ -1,8 +1,8 @@
 import { useEffect, useEffectEvent, useRef } from "react";
-import { Link, useLocation, useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import * as v from "valibot";
 
-import { type Entry, fileUrl, folderPageUrl, joinPath, viewPageUrl } from "../files/folder.ts";
+import { type Entry, fileUrl, folderPageUrl, joinPath } from "../files/folder.ts";
 import { isImage } from "../files/image.ts";
 import Button from "./Button.tsx";
 import Description from "./Description.tsx";
@@ -16,11 +16,11 @@ const OpenedStateSchema = v.object({ openedFromFolder: v.literal(true) });
 export const OPENED_STATE: v.InferOutput<typeof OpenedStateSchema> = { openedFromFolder: true };
 
 /**
- * Renders an image in full over its folder's page, with ways to move to the images next to it.
+ * Renders an image in a popup over its folder's page.
  *
  * @param props - The component props.
  * @param props.folder - The folder's path.
- * @param props.entries - The folder's entries, in the order to move through them.
+ * @param props.entries - The folder's entries.
  * @param props.name - The image's file name.
  * @returns A modal dialog element.
  */
@@ -36,12 +36,11 @@ export default function ImageView({
   const navigate = useNavigate();
   const { state } = useLocation();
   const dialog = useRef<HTMLDialogElement>(null);
+  const pressedOutside = useRef(false);
 
-  const images = entries.filter((entry) => entry.kind === "file" && isImage(entry.name));
-  const index = images.findIndex((entry) => entry.name === name);
-  const image = images[index];
-  const previous = images[index - 1];
-  const next = index === -1 ? undefined : images[index + 1];
+  const image = entries.find(
+    (entry) => entry.name === name && entry.kind === "file" && isImage(name),
+  );
 
   const close = () => {
     // Going back keeps the history free of views that were already closed.
@@ -49,97 +48,61 @@ export default function ImageView({
     else void navigate(folderPageUrl(folder), { replace: true });
   };
 
-  const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    const target = { ArrowLeft: previous, ArrowRight: next }[event.key];
-    if (target === undefined || event.altKey || event.ctrlKey || event.metaKey) return;
-    void navigate(viewPageUrl(joinPath(folder, target.name)), { replace: true, state });
+  // Only the area around the popup belongs to the dialog itself. A press has to start there too, so
+  // that dragging out of the popup doesn't close it.
+  const onPointerDown = useEffectEvent((event: PointerEvent) => {
+    pressedOutside.current = event.target === dialog.current;
+  });
+  const onClick = useEffectEvent((event: MouseEvent) => {
+    if (pressedOutside.current && event.target === dialog.current) close();
   });
 
   useEffect(() => {
     const element = dialog.current;
     element?.showModal();
-    window.addEventListener("keydown", onKeyDown);
+    // Otherwise, the first link is focused, as if it were selected.
+    element?.focus();
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("click", onClick);
     return () => {
-      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("click", onClick);
       element?.close();
     };
   }, []);
 
   const path = joinPath(folder, name);
+  // The modification time makes the browser load the image again once it's overwritten.
+  const src = image && `${fileUrl(path)}?modified=${image.modified}`;
   return (
     <dialog
       ref={dialog}
       aria-label={name}
+      tabIndex={-1}
       className={styles.view}
       onCancel={(event) => {
         event.preventDefault();
         close();
       }}
     >
-      <header className={styles.header}>
-        <span className={styles.name}>{name}</span>
-        {image && (
-          <a href={fileUrl(path)} target="_blank" rel="noreferrer">
-            Open original
-          </a>
-        )}
-        <Button onClick={close}>Close</Button>
-      </header>
-      <div className={styles.content}>
-        {image ? (
-          // The modification time makes the browser load the image again once it's overwritten.
-          <img
-            key={name}
-            src={`${fileUrl(path)}?modified=${image.modified}`}
-            alt={name}
-            className={styles.image}
-          />
-        ) : (
-          <Description>There&apos;s no such image in this folder.</Description>
-        )}
+      <div className={styles.popup}>
+        <header className={styles.header}>
+          <span className={styles.name}>{name}</span>
+          {image && (
+            <a href={fileUrl(path)} target="_blank" rel="noreferrer">
+              Open original
+            </a>
+          )}
+          <Button onClick={close}>Close</Button>
+        </header>
+        <div className={styles.content}>
+          {src !== undefined ? (
+            <img src={src} alt={name} className={styles.image} />
+          ) : (
+            <Description>There&apos;s no such image in this folder.</Description>
+          )}
+        </div>
       </div>
-      <nav aria-label="Images" className={styles.navigation}>
-        <ImageLink folder={folder} image={previous} state={state}>
-          ← Previous
-        </ImageLink>
-        {image && (
-          <span>
-            {index + 1} of {images.length}
-          </span>
-        )}
-        <ImageLink folder={folder} image={next} state={state}>
-          Next →
-        </ImageLink>
-      </nav>
     </dialog>
-  );
-}
-
-/**
- * Renders a link that replaces the view with another image's, or an empty space if there's none.
- *
- * @param props - The component props.
- * @param props.folder - The folder's path.
- * @param props.image - The image to move to, if any.
- * @param props.state - The location state to keep.
- * @param props.children - The link's label.
- * @returns A link, or an empty element.
- */
-function ImageLink({
-  folder,
-  image,
-  state,
-  children,
-}: {
-  folder: string;
-  image: Entry | undefined;
-  state: unknown;
-  children: string;
-}) {
-  if (image === undefined) return <span />;
-  return (
-    <Link to={viewPageUrl(joinPath(folder, image.name))} replace state={state} title={image.name}>
-      {children}
-    </Link>
   );
 }

@@ -138,19 +138,20 @@ test("images open over the listing and close back to it", async () => {
   expect(router.state.location.pathname).toBe("/view/a/1.png");
   const image = screen.getByRole("img");
   await expect.element(image).toHaveAttribute("src", "/api/files/a/1.png?modified=1");
-  await expect.element(screen.getByText("1 of 2")).toBeVisible();
-
-  await screen.getByRole("link", { name: /Next/ }).click();
-  await expect.element(image).toHaveAttribute("alt", "3.png");
-  await expect.element(screen.getByRole("link", { name: /Next/ })).not.toBeInTheDocument();
-  await userEvent.keyboard("{ArrowRight}");
-  await userEvent.keyboard("{ArrowLeft}");
-  await expect.element(image).toHaveAttribute("alt", "1.png");
-
   await screen.getByRole("button", { name: "Close" }).click();
   await expect.element(screen.getByRole("dialog")).not.toBeInTheDocument();
   expect(router.state.location.pathname).toBe("/browse/a");
   expect(router.state.historyAction).toBe("POP");
+});
+
+test("an image closes when clicking around it, but not on it", async () => {
+  const { screen, sync } = await renderPage("/view/a/1.png");
+  await sync("a", { entries: [imageEntry("1.png")] });
+  const dialog = screen.getByRole("dialog");
+  await screen.getByText("1.png", { exact: true }).last().click();
+  await expect.element(dialog).toBeVisible();
+  await userEvent.click(document.body, { position: { x: 2, y: 2 }, force: true });
+  await expect.element(dialog).not.toBeInTheDocument();
 });
 
 test("an image opened by its link closes to its folder", async () => {
@@ -171,5 +172,4 @@ test("an open image follows its file's changes", async () => {
   await expect.element(image).toHaveAttribute("src", "/api/files/1.png?modified=2");
   await sync("", { entries: [imageEntry("2.png")] });
   await expect.element(screen.getByText("There's no such image in this folder.")).toBeVisible();
-  await expect.element(screen.getByRole("link", { name: /Next/ })).not.toBeInTheDocument();
 });
