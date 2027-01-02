@@ -78,6 +78,25 @@ test("a folder stays until the next one is loaded", async () => {
   await expect.poll(() => window.scrollY).toBe(scrolled);
 });
 
+test("a folder opened while disconnected shows once the server is back", async () => {
+  const entry = { kind: "folder", size: null, modified: null } as const;
+  const { screen, connection, sync } = await renderPage("/");
+  await sync("", { entries: [{ ...entry, name: "a" }] });
+  await expect.element(screen.getByRole("link", { name: "a" })).toBeVisible();
+  connection.close();
+  await screen.getByRole("link", { name: "a" }).click();
+  await expect.element(screen.getByText("a", { exact: true })).toHaveAttribute("aria-current");
+  await expect.element(screen.getByText(/will open once it's back/)).toBeVisible();
+  await expect.element(screen.getByRole("table")).not.toBeInTheDocument();
+
+  // The folder shown before doesn't come back while the new one loads.
+  connection.open();
+  await expect.element(screen.getByText("Loading…")).toBeInTheDocument();
+  await expect.element(screen.getByRole("table")).not.toBeInTheDocument();
+  await sync("a", { entries: [{ ...entry, name: "b" }] });
+  await expect.element(screen.getByRole("link", { name: "b" })).toBeVisible();
+});
+
 test("files link to their contents and show their details", async () => {
   // Wide enough to show every column.
   await page.viewport(1024, 768);

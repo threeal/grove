@@ -20,7 +20,8 @@ const ERROR_DESCRIPTIONS = {
  * Renders the folder at the path in the page's URL, following its changes, with one of its images
  * shown in full if the URL is the image's.
  *
- * While the folder is loading, the one shown before it stays.
+ * While the folder is loading, the one shown before it stays, unless the server can't be reached,
+ * since there's no telling when it will load then.
  *
  * @returns The folder page content.
  */
@@ -35,6 +36,8 @@ export default function FolderPage() {
   const [lastShown, setLastShown] = useState<{ path: string; folder: Folder }>();
   if (folder !== undefined && (lastShown?.path !== path || lastShown.folder !== folder)) {
     setLastShown({ path, folder });
+  } else if (folder === undefined && !connected && lastShown !== undefined) {
+    setLastShown(undefined);
   }
   const shown = folder === undefined ? lastShown : { path, folder };
   useFolderScroll(shown?.path);
@@ -42,7 +45,13 @@ export default function FolderPage() {
   return (
     <>
       <Breadcrumbs path={shown?.path ?? path} />
-      {folder === undefined && <Loading />}
+      {folder === undefined && (
+        <Loading>
+          {connected
+            ? "Loading…"
+            : "The server can't be reached. This folder will open once it's back."}
+        </Loading>
+      )}
       {shown && (
         <>
           {!connected && (
