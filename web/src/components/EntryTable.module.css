@@ -121,7 +121,7 @@ span.name {
   animation: appear 0.25s ease-out;
 }
 .removed {
-  animation: appear 0.2s ease-in reverse forwards;
+  animation: disappear 0.2s ease-in forwards;
 }
 .changed td:not(:first-child) {
   animation: highlight 1.5s ease-out;
@@ -129,6 +129,13 @@ span.name {
 
 @keyframes appear {
   from {
+    opacity: 0;
+  }
+}
+/* Not the other one in reverse, since changing only the direction of a finished animation doesn't
+   play it again. */
+@keyframes disappear {
+  to {
     opacity: 0;
   }
 }
