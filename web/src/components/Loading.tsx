@@ -3,15 +3,17 @@ import Description from "./Description.tsx";
 import styles from "./Loading.module.css";
 
 /**
- * Renders a loading message, which stays hidden and takes no space at first so that it doesn't
- * flash when loading is quick.
+ * Renders a message to show while something loads, which stays hidden and takes no space at first
+ * so that it doesn't flash when loading is quick.
  *
- * @returns The loading message.
+ * @param props - The component props.
+ * @param props.children - The message.
+ * @returns The message.
  */
-export default function Loading() {
+export default function Loading({ children }: { children: string }) {
   return (
     <div className={styles.loading}>
-      <Description>Loading…</Description>
+      <Description>{children}</Description>
     </div>
   );
 }
