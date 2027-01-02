@@ -1,5 +1,5 @@
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { expect, test } from "vitest";
+import { beforeEach, expect, test } from "vitest";
 import { render } from "vitest-browser-react";
 import { page, userEvent } from "vitest/browser";
 
@@ -33,6 +33,10 @@ async function renderPage(url: string) {
   };
   return { screen, router, connection, sync };
 }
+
+beforeEach(() => {
+  localStorage.clear();
+});
 
 test("folders open and lead back up", async () => {
   const entry = { kind: "folder", size: null, modified: null } as const;
@@ -266,4 +270,33 @@ test("expanded folders stay as they were after opening an image or a folder", as
   await expect.element(screen.getByText("This folder is empty.")).toBeVisible();
   await router.navigate(-1);
   await expect.element(screen.getByRole("link", { name: "1.png" })).toBeVisible();
+});
+
+test("hidden files show only when switched on, which is remembered", async () => {
+  const { screen, sync } = await renderPage("/");
+  await sync("", { entries: [folderEntry("a"), folderEntry(".git"), imageEntry("1.png")] });
+  await expect.element(screen.getByRole("link", { name: "1.png" })).toBeVisible();
+  await expect.element(screen.getByRole("link", { name: ".git" })).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Contents of a" }).click();
+  await sync("a", { entries: [imageEntry(".2.png")] });
+  await expect.element(screen.getByText("This folder has only hidden files.")).toBeVisible();
+
+  const toggle = screen.getByRole("switch", { name: "Show hidden files" });
+  await toggle.click();
+  await expect.element(screen.getByRole("link", { name: ".git" })).toBeVisible();
+  await expect.element(screen.getByRole("link", { name: ".2.png" })).toBeVisible();
+  await screen.unmount();
+
+  const again = await renderPage("/");
+  await again.sync("", { entries: [folderEntry(".git")] });
+  await expect.element(again.screen.getByRole("link", { name: ".git" })).toBeVisible();
+  await again.screen.getByRole("switch", { name: "Show hidden files" }).click();
+  await expect.element(again.screen.getByText("This folder has only hidden files.")).toBeVisible();
+  await expect.element(again.screen.getByRole("link", { name: ".git" })).not.toBeInTheDocument();
+});
+
+test("a hidden image opens by its link", async () => {
+  const { screen, sync } = await renderPage("/view/.a/.1.png");
+  await sync(".a", { entries: [imageEntry(".1.png")] });
+  await expect.element(screen.getByRole("dialog", { name: ".1.png" })).toBeVisible();
 });

@@ -1,4 +1,4 @@
-import { type CSSProperties, Fragment, useState } from "react";
+import { type CSSProperties, Fragment, useMemo, useState } from "react";
 import { Link } from "react-router";
 
 import {
@@ -11,6 +11,7 @@ import {
   viewPageUrl,
 } from "../files/folder.ts";
 import { formatSize } from "../files/format.ts";
+import { visibleEntries } from "../files/hidden.ts";
 import { isImage } from "../files/image.ts";
 import { type Row, updateRows } from "../files/rows.ts";
 import { useSynced } from "../live/index.ts";
@@ -29,6 +30,8 @@ interface Tree {
   expanded: ReadonlySet<string>;
   /** Expands the folder at a path, or collapses it if it's expanded. */
   onToggle: (path: string) => void;
+  /** Whether hidden entries are shown. */
+  showHidden: boolean;
 }
 
 /**
@@ -44,6 +47,7 @@ interface Tree {
  * @param props.expanded - The paths of the expanded folders.
  * @param props.onToggle - Called with the path of a folder to expand, or to collapse if it's
  *   expanded.
+ * @param props.showHidden - Whether to show hidden entries.
  * @returns A table element.
  */
 export default function EntryTable({
@@ -51,11 +55,13 @@ export default function EntryTable({
   entries,
   expanded,
   onToggle,
+  showHidden,
 }: {
   folder: string;
   entries: Entry[];
   expanded: ReadonlySet<string>;
   onToggle: (path: string) => void;
+  showHidden: boolean;
 }) {
   return (
     <table className={styles.table}>
@@ -71,7 +77,7 @@ export default function EntryTable({
           folder={folder}
           entries={entries}
           depth={0}
-          tree={{ root: folder, expanded, onToggle }}
+          tree={{ root: folder, expanded, onToggle, showHidden }}
         />
       </tbody>
     </table>
@@ -100,11 +106,17 @@ function EntryRows({
   depth: number;
   tree: Tree;
 }) {
+  const visible = useMemo(
+    () => visibleEntries(entries, tree.showHidden),
+    [entries, tree.showHidden],
+  );
   const [shown, setShown] = useState(() => ({
-    entries,
-    rows: entries.map((entry): Row => ({ entry, change: "none" })),
+    entries: visible,
+    rows: visible.map((entry): Row => ({ entry, change: "none" })),
   }));
-  if (shown.entries !== entries) setShown({ entries, rows: updateRows(shown.rows, entries) });
+  if (shown.entries !== visible) {
+    setShown({ entries: visible, rows: updateRows(shown.rows, visible) });
+  }
 
   const removeRow = (row: Row) => {
     setShown((current) => ({ ...current, rows: current.rows.filter((other) => other !== row) }));
@@ -143,13 +155,17 @@ function EntryRows({
  */
 function ExpandedFolder({ path, depth, tree }: { path: string; depth: number; tree: Tree }) {
   const folder = useSynced(folderKey(path), FolderSchema);
-  if (folder !== undefined && "entries" in folder && folder.entries.length > 0) {
+  if (
+    folder !== undefined &&
+    "entries" in folder &&
+    visibleEntries(folder.entries, tree.showHidden).length > 0
+  ) {
     return <EntryRows folder={path} entries={folder.entries} depth={depth} tree={tree} />;
   }
   return (
     <tr className={styles.status}>
       <td colSpan={3} style={indent(depth)}>
-        <FolderStatus folder={folder} />
+        <FolderStatus folder={folder} showHidden={tree.showHidden} />
       </td>
     </tr>
   );

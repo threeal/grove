@@ -1,4 +1,5 @@
 import type { Folder } from "../files/folder.ts";
+import { visibleEntries } from "../files/hidden.ts";
 import { useConnected } from "../live/index.ts";
 import Description from "./Description.tsx";
 import Loading from "./Loading.tsx";
@@ -14,9 +15,16 @@ const ERROR_DESCRIPTIONS = {
  *
  * @param props - The component props.
  * @param props.folder - The folder, or `undefined` if it hasn't been loaded.
- * @returns The description, or `null` if the folder has entries.
+ * @param props.showHidden - Whether hidden entries are shown.
+ * @returns The description, or `null` if the folder has entries to show.
  */
-export default function FolderStatus({ folder }: { folder: Folder | undefined }) {
+export default function FolderStatus({
+  folder,
+  showHidden,
+}: {
+  folder: Folder | undefined;
+  showHidden: boolean;
+}) {
   const connected = useConnected();
   if (folder === undefined) {
     return (
@@ -28,5 +36,7 @@ export default function FolderStatus({ folder }: { folder: Folder | undefined })
     );
   }
   if ("error" in folder) return <Description>{ERROR_DESCRIPTIONS[folder.error]}</Description>;
-  return folder.entries.length === 0 ? <Description>This folder is empty.</Description> : null;
+  if (folder.entries.length === 0) return <Description>This folder is empty.</Description>;
+  if (visibleEntries(folder.entries, showHidden).length > 0) return null;
+  return <Description>This folder has only hidden files.</Description>;
 }
