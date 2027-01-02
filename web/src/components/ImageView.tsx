@@ -9,11 +9,14 @@ import Description from "./Description.tsx";
 
 import styles from "./ImageView.module.css";
 
-/** The schema of the location state of a view that was opened from its folder's page. */
-const OpenedStateSchema = v.object({ openedFromFolder: v.literal(true) });
+/** The schema of the location state of a view that was opened from a folder's page. */
+export const OpenedStateSchema = v.object({
+  /** The path of the folder on that page, which may be above the image's own folder. */
+  openedFrom: v.string(),
+});
 
-/** The location state for links that open a view from its folder's page. */
-export const OPENED_STATE: v.InferOutput<typeof OpenedStateSchema> = { openedFromFolder: true };
+/** The location state of a view that was opened from a folder's page. */
+export type OpenedState = v.InferOutput<typeof OpenedStateSchema>;
 
 /**
  * Renders an image in a popup over its folder's page.

@@ -1,38 +1,62 @@
-import { useState } from "react";
+import { type CSSProperties, Fragment, useState } from "react";
 import { Link } from "react-router";
 
-import { type Entry, fileUrl, folderPageUrl, joinPath, viewPageUrl } from "../files/folder.ts";
+import {
+  type Entry,
+  fileUrl,
+  folderKey,
+  folderPageUrl,
+  FolderSchema,
+  joinPath,
+  viewPageUrl,
+} from "../files/folder.ts";
 import { formatSize } from "../files/format.ts";
 import { isImage } from "../files/image.ts";
 import { type Row, updateRows } from "../files/rows.ts";
+import { useSynced } from "../live/index.ts";
 import EntryIcon from "./EntryIcon.tsx";
-import { OPENED_STATE } from "./ImageView.tsx";
+import FolderStatus from "./FolderStatus.tsx";
+import type { OpenedState } from "./ImageView.tsx";
 import ModifiedTime from "./ModifiedTime.tsx";
 
 import styles from "./EntryTable.module.css";
 
+/** What the rows of a table share, whichever folder they're in. */
+interface Tree {
+  /** The path of the folder that the table is of. */
+  root: string;
+  /** The paths of the expanded folders. */
+  expanded: ReadonlySet<string>;
+  /** Expands the folder at a path, or collapses it if it's expanded. */
+  onToggle: (path: string) => void;
+}
+
 /**
  * Renders a folder's entries as a table, where a folder links to its page, an image to its view,
- * and any other file opens its contents in a new tab.
+ * and any other file opens its contents in a new tab. A folder can also be expanded to show its own
+ * entries under it.
  *
  * Entries that are added, changed, or removed while the table is shown stand out for a moment.
  *
  * @param props - The component props.
  * @param props.folder - The folder's path.
  * @param props.entries - The folder's entries, in the order to show them.
+ * @param props.expanded - The paths of the expanded folders.
+ * @param props.onToggle - Called with the path of a folder to expand, or to collapse if it's
+ *   expanded.
  * @returns A table element.
  */
-export default function EntryTable({ folder, entries }: { folder: string; entries: Entry[] }) {
-  const [shown, setShown] = useState(() => ({
-    entries,
-    rows: entries.map((entry): Row => ({ entry, change: "none" })),
-  }));
-  if (shown.entries !== entries) setShown({ entries, rows: updateRows(shown.rows, entries) });
-
-  const removeRow = (row: Row) => {
-    setShown((current) => ({ ...current, rows: current.rows.filter((other) => other !== row) }));
-  };
-
+export default function EntryTable({
+  folder,
+  entries,
+  expanded,
+  onToggle,
+}: {
+  folder: string;
+  entries: Entry[];
+  expanded: ReadonlySet<string>;
+  onToggle: (path: string) => void;
+}) {
   return (
     <table className={styles.table}>
       <thead>
@@ -43,37 +67,126 @@ export default function EntryTable({ folder, entries }: { folder: string; entrie
         </tr>
       </thead>
       <tbody>
-        {shown.rows.map((row) => (
-          <EntryRow
-            key={row.entry.name}
-            row={row}
-            path={joinPath(folder, row.entry.name)}
-            onDisappear={() => {
-              removeRow(row);
-            }}
-          />
-        ))}
+        <EntryRows
+          folder={folder}
+          entries={entries}
+          depth={0}
+          tree={{ root: folder, expanded, onToggle }}
+        />
       </tbody>
     </table>
   );
 }
 
 /**
- * Renders a row of the table.
+ * Renders a folder's entries as table rows, each followed by its own entries if it's an expanded
+ * folder.
+ *
+ * @param props - The component props.
+ * @param props.folder - The folder's path.
+ * @param props.entries - The folder's entries, in the order to show them.
+ * @param props.depth - How many folders deep the entries are in the table.
+ * @param props.tree - What the table's rows share.
+ * @returns The table rows.
+ */
+function EntryRows({
+  folder,
+  entries,
+  depth,
+  tree,
+}: {
+  folder: string;
+  entries: Entry[];
+  depth: number;
+  tree: Tree;
+}) {
+  const [shown, setShown] = useState(() => ({
+    entries,
+    rows: entries.map((entry): Row => ({ entry, change: "none" })),
+  }));
+  if (shown.entries !== entries) setShown({ entries, rows: updateRows(shown.rows, entries) });
+
+  const removeRow = (row: Row) => {
+    setShown((current) => ({ ...current, rows: current.rows.filter((other) => other !== row) }));
+  };
+
+  return shown.rows.map((row) => {
+    const path = joinPath(folder, row.entry.name);
+    const isExpanded =
+      row.entry.kind === "folder" && row.change !== "removed" && tree.expanded.has(path);
+    return (
+      <Fragment key={row.entry.name}>
+        <EntryRow
+          row={row}
+          path={path}
+          depth={depth}
+          tree={tree}
+          onDisappear={() => {
+            removeRow(row);
+          }}
+        />
+        {isExpanded && <ExpandedFolder path={path} depth={depth + 1} tree={tree} />}
+      </Fragment>
+    );
+  });
+}
+
+/**
+ * Renders the entries of an expanded folder as table rows, following its changes, or a row that
+ * describes why there are none to show.
+ *
+ * @param props - The component props.
+ * @param props.path - The folder's path.
+ * @param props.depth - How many folders deep the folder's entries are in the table.
+ * @param props.tree - What the table's rows share.
+ * @returns The table rows.
+ */
+function ExpandedFolder({ path, depth, tree }: { path: string; depth: number; tree: Tree }) {
+  const folder = useSynced(folderKey(path), FolderSchema);
+  if (folder !== undefined && "entries" in folder && folder.entries.length > 0) {
+    return <EntryRows folder={path} entries={folder.entries} depth={depth} tree={tree} />;
+  }
+  return (
+    <tr className={styles.status}>
+      <td colSpan={3} style={indent(depth)}>
+        <FolderStatus folder={folder} />
+      </td>
+    </tr>
+  );
+}
+
+/**
+ * Creates the style that indents a table cell.
+ *
+ * @param depth - How many folders deep the cell's entry is in the table.
+ * @returns The style.
+ */
+function indent(depth: number): CSSProperties & { "--depth": number } {
+  return { "--depth": depth };
+}
+
+/**
+ * Renders an entry's table row.
  *
  * @param props - The component props.
  * @param props.row - The row.
  * @param props.path - The path of the row's entry.
+ * @param props.depth - How many folders deep the entry is in the table.
+ * @param props.tree - What the table's rows share.
  * @param props.onDisappear - Called once the row of a removed entry has disappeared.
  * @returns A table row element.
  */
 function EntryRow({
   row: { entry, change },
   path,
+  depth,
+  tree,
   onDisappear,
 }: {
   row: Row;
   path: string;
+  depth: number;
+  tree: Tree;
   onDisappear: () => void;
 }) {
   // Shows the details anew when they change, so that they stand out again each time.
@@ -85,8 +198,25 @@ function EntryRow({
       inert={isRemoved}
       onAnimationEnd={isRemoved ? onDisappear : undefined}
     >
-      <td>
-        <EntryName entry={entry} path={path} />
+      <td style={indent(depth)}>
+        <div className={styles.entry}>
+          {entry.kind === "folder" && (
+            <button
+              type="button"
+              aria-expanded={tree.expanded.has(path)}
+              aria-label={`Contents of ${entry.name}`}
+              className={styles.toggle}
+              onClick={() => {
+                tree.onToggle(path);
+              }}
+            >
+              <svg aria-hidden="true" viewBox="0 0 16 16" className={styles.arrow}>
+                <path d="M6 3.5 10.5 8 6 12.5" />
+              </svg>
+            </button>
+          )}
+          <EntryName entry={entry} path={path} root={tree.root} />
+        </div>
       </td>
       <td key={`size ${version}`}>{entry.size !== null && formatSize(entry.size)}</td>
       <td key={`modified ${version}`}>
@@ -102,9 +232,10 @@ function EntryRow({
  * @param props - The component props.
  * @param props.entry - The entry.
  * @param props.path - The entry's path.
+ * @param props.root - The path of the folder that the table is of.
  * @returns The entry's name.
  */
-function EntryName({ entry, path }: { entry: Entry; path: string }) {
+function EntryName({ entry, path, root }: { entry: Entry; path: string; root: string }) {
   switch (entry.kind) {
     case "folder":
       return (
@@ -115,8 +246,9 @@ function EntryName({ entry, path }: { entry: Entry; path: string }) {
       );
     case "file":
       if (isImage(entry.name)) {
+        const state: OpenedState = { openedFrom: root };
         return (
-          <Link to={viewPageUrl(path)} state={OPENED_STATE} className={styles.name}>
+          <Link to={viewPageUrl(path)} state={state} className={styles.name}>
             <EntryIcon shape="image" />
             {entry.name}
           </Link>

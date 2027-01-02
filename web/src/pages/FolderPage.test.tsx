@@ -192,3 +192,55 @@ test("an open image follows its file's changes", async () => {
   await sync("", { entries: [imageEntry("2.png")] });
   await expect.element(screen.getByText("There's no such image in this folder.")).toBeVisible();
 });
+
+/**
+ * Creates a folder's entry.
+ *
+ * @param name - The folder's name.
+ * @returns The entry.
+ */
+function folderEntry(name: string) {
+  return { name, kind: "folder", size: null, modified: null } as const;
+}
+
+test("folders expand in place and follow their changes", async () => {
+  const { screen, connection, sync } = await renderPage("/");
+  await sync("", { entries: [folderEntry("a"), imageEntry("z.png")] });
+  const toggle = screen.getByRole("button", { name: "Contents of a" });
+  await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.click();
+  await expect.element(toggle).toHaveAttribute("aria-expanded", "true");
+  await sync("a", { entries: [folderEntry("b")] });
+  await screen.getByRole("button", { name: "Contents of b" }).click();
+  await sync("a/b", { entries: [] });
+  await expect.element(screen.getByText("This folder is empty.")).toBeVisible();
+  await sync("a/b", { entries: [imageEntry("1.png")] });
+  await expect.element(screen.getByRole("link", { name: "1.png" })).toBeVisible();
+  await sync("a/b", { error: "forbidden" });
+  await expect.element(screen.getByText(/isn't allowed/)).toBeVisible();
+
+  await toggle.click();
+  await expect.element(screen.getByText(/isn't allowed/)).not.toBeInTheDocument();
+  expect(connection.sent).toContainEqual({ type: "unsubscribe", key: "folder:a/b" });
+});
+
+test("expanded folders stay as they were after opening an image or a folder", async () => {
+  const { screen, router, sync } = await renderPage("/");
+  await sync("", { entries: [folderEntry("a"), folderEntry("c")] });
+  await screen.getByRole("button", { name: "Contents of a" }).click();
+  await sync("a", { entries: [imageEntry("1.png")] });
+  await screen.getByRole("link", { name: "1.png" }).click();
+  await expect.element(screen.getByRole("dialog", { name: "1.png" })).toBeVisible();
+  expect(router.state.location.pathname).toBe("/view/a/1.png");
+  await expect.element(screen.getByText("Home")).toHaveAttribute("aria-current", "page");
+  await userEvent.keyboard("{Escape}");
+  await expect.element(screen.getByRole("dialog")).not.toBeInTheDocument();
+  expect(router.state.location.pathname).toBe("/");
+  await expect.element(screen.getByRole("link", { name: "1.png" })).toBeVisible();
+
+  await screen.getByRole("link", { name: "c" }).click();
+  await sync("c", { entries: [] });
+  await expect.element(screen.getByText("This folder is empty.")).toBeVisible();
+  await router.navigate(-1);
+  await expect.element(screen.getByRole("link", { name: "1.png" })).toBeVisible();
+});

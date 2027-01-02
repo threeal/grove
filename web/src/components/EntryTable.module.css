@@ -8,6 +8,10 @@
   padding: 0 0.75rem;
   text-align: left;
 }
+.table th:first-child {
+  /* Lines up with the names, which leave room for the arrows. */
+  padding-left: 2rem;
+}
 .table th {
   border-bottom: 1px solid var(--border);
   padding-bottom: 0.5rem;
@@ -31,6 +35,7 @@
   transition: background-color 0.1s;
 }
 .table td:first-child {
+  padding-left: calc(0.25rem + var(--depth) * 1.5rem);
   border-radius: 8px 0 0 8px;
 }
 .table td:last-child {
@@ -41,11 +46,59 @@
   height: 0.5rem;
   content: "";
 }
-.table tbody tr:hover td {
+.table tbody tr:not(.status):hover td {
   background-color: var(--hover);
+}
+.status p {
+  margin: 0;
+  padding: 0.5rem 0 0.5rem 1.75rem;
+  font-size: 0.875rem;
+}
+.entry {
+  display: flex;
+  position: relative;
+  align-items: center;
+  /* Leaves room for the arrow, also for the entries without one. */
+  padding-left: 1.75rem;
+}
+.toggle {
+  display: flex;
+  position: absolute;
+  left: 0;
+  justify-content: center;
+  align-items: center;
+  cursor: pointer;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  padding: 0;
+  width: 1.75rem;
+  height: 1.75rem;
+  color: var(--muted);
+}
+.toggle:hover {
+  background-color: var(--border);
+  color: var(--text);
+}
+.toggle:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.arrow {
+  transition: transform 0.15s;
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.toggle[aria-expanded="true"] .arrow {
+  transform: rotate(90deg);
 }
 .name {
   display: flex;
+  flex: 1;
   align-items: center;
   gap: 0.75rem;
   border-radius: 6px;
@@ -95,7 +148,8 @@ span.name {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .table td {
+  .table td,
+  .arrow {
     transition: none;
   }
   .table tr,
